@@ -1,16 +1,16 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell query is v=40: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=40 / dog-verb-shell-v40. */
-const CACHE = 'dog-verb-shell-v40';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell query is v=41: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=41 / dog-verb-shell-v41. */
+const CACHE = 'dog-verb-shell-v41';
 const SHELL = [
   './index.html',
   './style.css?v=32',
-  './app.js?v=40',
+  './app.js?v=41',
   './core.js?v=32',
   './sync-wire.js?v=33',
   './sync-client.js?v=33',
   './sync-prep.js?v=34',
-  './supabase/client-adapter.js?v=40',
+  './supabase/client-adapter.js?v=41',
   './sync-config.js?v=33',
-  './sync-app.js?v=40',
+  './sync-app.js?v=41',
   './data/books-index.js?v=31',
   './data/book-ielts.js',
   './data/book-kaoyan.js',
@@ -34,6 +34,14 @@ const SHELL = [
   './assets/landscapes/wallabi-beach.jpg?v=22',
   './assets/landscapes/kubota-garden-seattle.jpg?v=22',
   './assets/landscapes/lyon-riverside-terrace.jpg?v=22',
+  './assets/landscapes/dv-b01.jpg?v=41',
+  './assets/landscapes/dv-b02.jpg?v=41',
+  './assets/landscapes/dv-b03.jpg?v=41',
+  './assets/landscapes/dv-b04.jpg?v=41',
+  './assets/landscapes/dv-b05.jpg?v=41',
+  './assets/landscapes/dv-b06.jpg?v=41',
+  './assets/landscapes/dv-b07.jpg?v=41',
+  './assets/landscapes/dv-b08.jpg?v=41',
   './assets/icons/install-v18/apple-180.png?v=18',
   './assets/icons/install-v18/favicon-48.png?v=18',
   './assets/icons/install-v18/icon-192.png?v=18',
