@@ -956,58 +956,352 @@
     const num = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
     return { studied: num(row && row.new), reviewed: num(row && row.review) };
   }
-  async function renderQuoteCard(dayKey) {
-    const quote = C.dailyQuote(dayKey);
-    const layout = QUOTE_LAYOUT[quote.index];
-    if (!layout || layout.en.join(' ') !== quote.en || layout.zh.join('') !== quote.zh) throw new Error('quote');
-    const photo = await loadShareBitmap(layout.photo);
-    const logo = await loadShareBitmap(SHARE_LOGO);
-    await ensureQuoteFonts();
-    const W = 1080, H = 1080;
-    const canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
-    const g = canvas.getContext('2d', { willReadFrequently: true });
-    if (!g) throw new Error('no canvas');
-    const crop = coverSource(photo.width, photo.height, W, H, layout.focus);
-    g.drawImage(photo.bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, W, H);
-    const scrim = g.createLinearGradient(0, 0, 0, H);
-    const ink = a => 'rgba(28,24,22,' + (a / 255).toFixed(4) + ')';
-    if (scrim && scrim.addColorStop) {
-      scrim.addColorStop(0, ink(0));
-      scrim.addColorStop(0.52, ink(0));
-      scrim.addColorStop(0.68, ink(70));
-      scrim.addColorStop(0.82, ink(175));
-      scrim.addColorStop(1, ink(210));
-      g.fillStyle = scrim;
-      g.fillRect(0, 0, W, H);
-    }
-    const logoBox = alphaBounds(logo.bitmap);
-    const logoH = 96, logoW = Math.max(1, Math.round(logoBox.w * (logoH / logoBox.h)));
-    const pad = 14, badgeW = logoW + pad * 2, badgeH = logoH + pad * 2;
-    traceRound(g, 36, 36, badgeW, badgeH, Math.floor(badgeH / 2));
-    g.fillStyle = 'rgba(255,252,247,0.863)';
-    g.fill();
-    g.drawImage(logo.bitmap, logoBox.x, logoBox.y, logoBox.w, logoBox.h, 36 + pad, 36 + pad, logoW, logoH);
-    const enLead = 52, zhLead = 42;
-    const blockH = 18 + 16 + enLead * layout.en.length + 12 + zhLead * layout.zh.length + 20 + 28 + 32;
-    let y = H - 48 - blockH;
-    g.strokeStyle = SHARE_GOLD; g.lineWidth = 2;
-    g.beginPath(); g.moveTo((W - 80) / 2, y); g.lineTo((W + 80) / 2, y); g.stroke();
-    y += 16;
-    layout.en.forEach(line => { drawCentered(g, y, line, SHARE_EN, SHARE_CREAM, W); y += enLead; });
-    y += 8;
-    layout.zh.forEach(line => { drawCentered(g, y, line, SHARE_ZH, SHARE_GOLD, W); y += zhLead; });
-    y += 16;
-    drawCentered(g, y, quote.source, SHARE_TITLE, 'rgb(210,188,150)', W);
-    y += 32;
-    drawCentered(g, y, SHARE_BRAND, SHARE_SMALL, 'rgba(200,180,150,0.902)', W);
-    const counts = finishedToday(dayKey);
-    drawCentered(g, y + 36, '本日学习 ' + counts.studied + ' 个，复习 ' + counts.reviewed + ' 个', SHARE_STATS, SHARE_CREAM, W);
-    assertCardPainted(g, W, H,
-      { bitmap: logo.bitmap, box: logoBox, x: 36 + pad, y: 36 + pad, w: logoW, h: logoH });
-    await paintSettled();
-    return { blob: await canvasBlob(canvas), quote, dayKey, studied: counts.studied, reviewed: counts.reviewed };
+  // ============================================================
+// Dog Verb · 每日金句卡 竖版渲染（2160×3240）
+// 用途：整体替换 app.js 里的旧 async function renderQuoteCard(dayKey)
+// 版本钉：app.js?v=41 / sw.js 缓存名 dog-verb-shell-v41
+// 依赖（同作用域内已存在，不要重复定义）：loadShareBitmap、canvasBlob、
+//        paintSettled、finishedToday、S、today()
+// ============================================================
+
+/* ---- 30 天卡组数据（逐字定稿，勿改写 en / zh）---- */
+// Dog Verb 每日金句 · 30 天卡组数据（与 cards 定稿逐字一致，勿改写 en/zh）
+const SHARE_CARDS = [
+  { day: 1, layout: 1, tone: 1, photo: "assets/landscapes/dv-b01.jpg?v=41",
+    en: "Hope is a good thing, maybe the best of things, and no good thing ever dies.",
+    zh: "希望是好东西，也许是世上最好的东西；好东西，永远不会消失。", source: "《肖申克的救赎》　The Shawshank Redemption · 1994" },
+  { day: 2, layout: 2, tone: 1, photo: "assets/landscapes/dv-b02.jpg?v=41",
+    en: "Get busy living, or get busy dying.",
+    zh: "要么忙着活下去，要么忙着去死。", source: "《肖申克的救赎》　The Shawshank Redemption · 1994" },
+  { day: 3, layout: 3, tone: 1, photo: "assets/landscapes/dv-b03.jpg?v=41",
+    en: "I'm gonna make him an offer he can't refuse.",
+    zh: "我会给他一个他无法拒绝的条件。", source: "《教父》　The Godfather · 1972" },
+  { day: 4, layout: 4, tone: 1, photo: "assets/landscapes/dv-b04.jpg?v=41",
+    en: "Keep your friends close, but your enemies closer.",
+    zh: "亲近朋友，但更要亲近敌人。", source: "《教父 2》　The Godfather Part II · 1974" },
+  { day: 5, layout: 1, tone: 1, photo: "assets/landscapes/dv-b05.jpg?v=41",
+    en: "A man who doesn't spend time with his family can never be a real man.",
+    zh: "不花时间陪家人的男人，算不上真正的男人。", source: "《教父》　The Godfather · 1972" },
+  { day: 6, layout: 2, tone: 2, photo: "assets/landscapes/dv-b06.jpg?v=41",
+    en: "You either die a hero, or you live long enough to see yourself become the villain.",
+    zh: "你要么作为英雄死去，要么活到看着自己变成恶人。", source: "《黑暗骑士》　The Dark Knight · 2008" },
+  { day: 7, layout: 3, tone: 1, photo: "assets/landscapes/dv-b07.jpg?v=41",
+    en: "Some men just want to watch the world burn.",
+    zh: "有些人只想看着世界烧起来。", source: "《黑暗骑士》　The Dark Knight · 2008" },
+  { day: 8, layout: 4, tone: 1, photo: "assets/landscapes/dv-b08.jpg?v=41",
+    en: "Greed, for lack of a better word, is good.",
+    zh: "贪婪——找不到更好的词了——它是好的。", source: "《华尔街》　Wall Street · 1987" },
+  { day: 9, layout: 3, tone: 1, photo: "assets/landscapes/dv-b01.jpg?v=41",
+    en: "Coffee is for closers.",
+    zh: "咖啡是给成交的人喝的。", source: "《拜金一族》　Glengarry Glen Ross · 1992" },
+  { day: 10, layout: 4, tone: 1, photo: "assets/landscapes/dv-b02.jpg?v=41",
+    en: "Always be closing.",
+    zh: "永远在成交。", source: "《拜金一族》　Glengarry Glen Ross · 1992" },
+  { day: 11, layout: 1, tone: 1, photo: "assets/landscapes/dv-b03.jpg?v=41",
+    en: "You come at the king, you best not miss.",
+    zh: "你要动国王，最好别打偏。", source: "《火线》　The Wire · 2002" },
+  { day: 12, layout: 2, tone: 2, photo: "assets/landscapes/dv-b04.jpg?v=41",
+    en: "A man must have a code.",
+    zh: "人得有自己的规矩。", source: "《火线》　The Wire · 2002" },
+  { day: 13, layout: 3, tone: 1, photo: "assets/landscapes/dv-b05.jpg?v=41",
+    en: "Chaos isn't a pit. Chaos is a ladder.",
+    zh: "混乱不是深渊，混乱是梯子。", source: "《权力的游戏》　Game of Thrones · 2011" },
+  { day: 14, layout: 4, tone: 1, photo: "assets/landscapes/dv-b06.jpg?v=41",
+    en: "A lion doesn't concern himself with the opinions of a sheep.",
+    zh: "狮子不在乎羊的看法。", source: "《权力的游戏》　Game of Thrones · 2011" },
+  { day: 15, layout: 1, tone: 1, photo: "assets/landscapes/dv-b07.jpg?v=41",
+    en: "The man who passes the sentence should swing the sword.",
+    zh: "判人死刑的人，应该自己挥剑。", source: "《权力的游戏》　Game of Thrones · 2011" },
+  { day: 16, layout: 2, tone: 1, photo: "assets/landscapes/dv-b08.jpg?v=41",
+    en: "I am not in danger, Skyler. I am the danger.",
+    zh: "我不是身处危险，我就是危险。", source: "《绝命毒师》　Breaking Bad · 2008" },
+  { day: 17, layout: 2, tone: 1, photo: "assets/landscapes/dv-b01.jpg?v=41",
+    en: "Say my name.",
+    zh: "说出我的名字。", source: "《绝命毒师》　Breaking Bad · 2008" },
+  { day: 18, layout: 3, tone: 2, photo: "assets/landscapes/dv-b02.jpg?v=41",
+    en: "There are two kinds of pain: the sort of pain that makes you strong, or useless pain.",
+    zh: "痛苦有两种：让你变强的那种，和毫无用处的那种。", source: "《纸牌屋》　House of Cards · 2013" },
+  { day: 19, layout: 4, tone: 1, photo: "assets/landscapes/dv-b03.jpg?v=41",
+    en: "Power is a lot like real estate. It's all about location, location, location.",
+    zh: "权力很像房地产，关键永远是位置、位置、位置。", source: "《纸牌屋》　House of Cards · 2013" },
+  { day: 20, layout: 1, tone: 1, photo: "assets/landscapes/dv-b04.jpg?v=41",
+    en: "If you don't like what's being said, change the conversation.",
+    zh: "不喜欢别人说的，就换掉这场对话。", source: "《广告狂人》　Mad Men · 2007" },
+  { day: 21, layout: 2, tone: 1, photo: "assets/landscapes/dv-b05.jpg?v=41",
+    en: "People tell you who they are, but we ignore it, because we want them to be who we want them to be.",
+    zh: "人早就告诉过你他是什么人，是我们自己不肯听。", source: "《广告狂人》　Mad Men · 2007" },
+  { day: 22, layout: 3, tone: 1, photo: "assets/landscapes/dv-b06.jpg?v=41",
+    en: "You are not serious people.",
+    zh: "你们不是认真的人。", source: "《继承之战》　Succession · 2018" },
+  { day: 23, layout: 4, tone: 1, photo: "assets/landscapes/dv-b07.jpg?v=41",
+    en: "I'm not a psychopath, I'm a high-functioning sociopath. Do your research.",
+    zh: "我不是精神病，我是高功能反社会，去做点功课。", source: "《神探夏洛克》　Sherlock · 2010" },
+  { day: 24, layout: 1, tone: 2, photo: "assets/landscapes/dv-b08.jpg?v=41",
+    en: "Nobody exists on purpose. Nobody belongs anywhere. Everybody's gonna die. Come watch TV.",
+    zh: "没有人是为某个目的而存在，没有人属于任何地方，大家都会死。来，看电视。", source: "《瑞克和莫蒂》　Rick and Morty · 2013" },
+  { day: 25, layout: 4, tone: 1, photo: "assets/landscapes/dv-b01.jpg?v=41",
+    en: "It's only after we've lost everything that we're free to do anything.",
+    zh: "只有失去一切之后，我们才自由得起来。", source: "《搏击俱乐部》　Fight Club · 1999" },
+  { day: 26, layout: 1, tone: 1, photo: "assets/landscapes/dv-b02.jpg?v=41",
+    en: "You're not your job. You're not how much money you have in the bank.",
+    zh: "你不是你的工作，也不是你银行里的余额。", source: "《搏击俱乐部》　Fight Club · 1999" },
+  { day: 27, layout: 2, tone: 1, photo: "assets/landscapes/dv-b03.jpg?v=41",
+    en: "No matter what anybody tells you, words and ideas can change the world.",
+    zh: "不管别人怎么说，文字和思想能改变世界。", source: "《死亡诗社》　Dead Poets Society · 1989" },
+  { day: 28, layout: 3, tone: 1, photo: "assets/landscapes/dv-b04.jpg?v=41",
+    en: "Carpe diem. Seize the day, boys.",
+    zh: "抓住今天，孩子们。", source: "《死亡诗社》　Dead Poets Society · 1989" },
+  { day: 29, layout: 4, tone: 2, photo: "assets/landscapes/dv-b05.jpg?v=41",
+    en: "As far back as I can remember, I always wanted to be a gangster.",
+    zh: "从我记事起，我就想当个匪徒。", source: "《好家伙》　Goodfellas · 1990" },
+  { day: 30, layout: 1, tone: 1, photo: "assets/landscapes/dv-b06.jpg?v=41",
+    en: "Be first. Be smarter. Or cheat.",
+    zh: "要么第一，要么更聪明，要么作弊。", source: "《商海通牒》　Margin Call · 2011" }
+];
+
+
+  const DV_W = 1080, DV_H = 1620, DV_SCALE = 2;
+  const DV_SERIF = '"Baskerville", "Times New Roman", Georgia, serif';
+  const DV_SANS = '"PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif';
+
+  function dvWidth(g, text, spacing) {
+    let w = 0;
+    const chars = Array.from(String(text));
+    for (const c of chars) w += g.measureText(c).width;
+    return w + spacing * Math.max(0, chars.length - 1);
   }
+  // 逐字绘制，自己做字距（iOS 上 canvas letterSpacing 不可靠）
+  function dvText(g, text, x, y, font, color, spacing, align, baseline) {
+    g.font = font;
+    const s = String(text);
+    const w = spacing ? dvWidth(g, s, spacing) : g.measureText(s).width;
+    let cx = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x;
+    g.fillStyle = color;
+    g.textBaseline = baseline || 'top';
+    if (!spacing) { g.fillText(s, cx, y); return w; }
+    for (const c of Array.from(s)) {
+      g.fillText(c, cx, y);
+      cx += g.measureText(c).width + spacing;
+    }
+    return w;
+  }
+  function dvWrapWords(g, text, maxW, font, spacing) {
+    g.font = font;
+    const words = String(text).split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    for (const wd of words) {
+      const t = cur ? cur + ' ' + wd : wd;
+      if (!cur || dvWidth(g, t, spacing) <= maxW) cur = t;
+      else { lines.push(cur); cur = wd; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function dvWrapChars(g, text, maxW, font, spacing) {
+    g.font = font;
+    const lines = [];
+    let cur = '';
+    for (const c of Array.from(String(text))) {
+      const t = cur + c;
+      if (!cur || dvWidth(g, t, spacing) <= maxW) cur = t;
+      else { lines.push(cur); cur = c; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function dvCover(g, img, W, H, fx, fy) {
+    const sw = img.width, sh = img.height;
+    if (!sw || !sh) throw new Error('photo');
+    const s = Math.max(W / sw, H / sh);
+    const nw = sw * s, nh = sh * s;
+    g.drawImage(img, -(nw - W) * fx, -(nh - H) * fy, nw, nh);
+  }
+  function dvTone(g) {
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = 'rgba(10,26,34,0.34)';
+    g.fillRect(0, 0, DV_W, DV_H);
+    g.globalCompositeOperation = 'source-over';
+  }
+  function dvTone2(g) {
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = 'rgba(46,28,10,0.40)';
+    g.fillRect(0, 0, DV_W, DV_H);
+    g.globalCompositeOperation = 'source-over';
+  }
+  function dvVeil(g, kind) {
+    let grd;
+    if (kind === 1) {
+      grd = g.createLinearGradient(0, 0, 0, DV_H);
+      grd.addColorStop(0, 'rgba(8,10,11,0.55)');
+      grd.addColorStop(0.26, 'rgba(8,10,11,0)');
+      grd.addColorStop(0.38, 'rgba(8,10,11,0)');
+      grd.addColorStop(0.64, 'rgba(8,10,11,0.80)');
+      grd.addColorStop(1, 'rgba(8,10,11,0.97)');
+    } else if (kind === 2) {
+      grd = g.createLinearGradient(0, 0, 0, DV_H);
+      grd.addColorStop(0, 'rgba(8,10,11,0.90)');
+      grd.addColorStop(0.22, 'rgba(8,10,11,0.35)');
+      grd.addColorStop(0.45, 'rgba(8,10,11,0)');
+      grd.addColorStop(1, 'rgba(8,10,11,0.55)');
+    } else {
+      grd = g.createRadialGradient(DV_W / 2, DV_H * 0.52, 0, DV_W / 2, DV_H * 0.52, 1010);
+      grd.addColorStop(0, 'rgba(8,10,11,0.64)');
+      grd.addColorStop(0.46, 'rgba(8,10,11,0.60)');
+      grd.addColorStop(0.70, 'rgba(8,10,11,0.42)');
+      grd.addColorStop(1, 'rgba(8,10,11,0.56)');
+    }
+    g.fillStyle = grd;
+    g.fillRect(0, 0, DV_W, DV_H);
+  }
+  function dvStats(g, stats, y, align) {
+    const cells = [
+      { k: '学习第', v: stats.total, u: '天' },
+      { k: '今日新学', v: stats.studied, u: '个' },
+      { k: '今日复习', v: stats.reviewed, u: '个' }
+    ];
+    const FK = '19px ' + DV_SANS, FV = '600 40px ' + DV_SERIF, FU = '20px ' + DV_SERIF;
+    const gap = 34;
+    let totalW = 0;
+    const parts = cells.map(c => {
+      g.font = FK;
+      const kw = dvWidth(g, c.k, 1.5);
+      g.font = FV;
+      const vw = dvWidth(g, String(c.v), 0) + 5 + (function () { g.font = FU; return dvWidth(g, c.u, 0); })();
+      const w = Math.max(kw, vw);
+      totalW += w;
+      return { c, kw, w };
+    });
+    totalW += gap * 4 + 2;
+    let x = align === 'right' ? 1000 - totalW : align === 'center' ? DV_W / 2 - totalW / 2 : 80;
+
+    g.strokeStyle = 'rgba(255,255,255,0.20)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(80, y + 0.5);
+    g.lineTo(1000, y + 0.5);
+    g.stroke();
+
+    const top = y + 22;
+    parts.forEach((p, i) => {
+      dvText(g, p.c.k, x, top, FK, 'rgba(255,255,255,0.52)', 1.5, 'left');
+      const vy = top + 29;
+      g.font = FV;
+      const vw = dvWidth(g, String(p.c.v), 0);
+      dvText(g, String(p.c.v), x, vy, FV, '#fff', 0, 'left');
+      dvText(g, p.c.u, x + vw + 5, vy + 22, FU, 'rgba(255,255,255,0.72)', 0, 'left');
+      x += p.w;
+      if (i < parts.length - 1) {
+        x += gap;
+        g.fillStyle = 'rgba(255,255,255,0.22)';
+        g.fillRect(Math.round(x), vy + 47 - 8 - 36, 1, 36);
+        x += 1 + gap;
+      }
+    });
+    return 22 + 23 + 6 + 47;
+  }
+  async function dvRenderQuoteCard(dayKey) {
+    const total = Math.max(1, (S && S.studyDays ? S.studyDays.length : 1));
+    const n = ((total - 1) % SHARE_CARDS.length + SHARE_CARDS.length) % SHARE_CARDS.length;
+    const card = SHARE_CARDS[n];
+    if (!card) throw new Error('card');
+    const photo = await loadShareBitmap(card.photo);
+    const counts = finishedToday(dayKey);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = DV_W * DV_SCALE;
+    canvas.height = DV_H * DV_SCALE;
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('no ctx');
+    g.scale(DV_SCALE, DV_SCALE);
+    g.textBaseline = 'top';
+    g.imageSmoothingQuality = 'high';
+
+    // 底图 + 色调 + 蒙版
+    dvCover(g, photo.bitmap || photo, DV_W, DV_H, 0.5, 0.4);
+    if (card.tone === 2) dvTone2(g); else dvTone(g);
+    dvVeil(g, { 1: 1, 2: 1, 3: 2, 4: 3 }[card.layout] || 1);
+
+    // 顶栏
+    dvText(g, 'DAY ' + String(card.day).padStart(3, '0'), 80, 64,
+      '600 22px ' + DV_SANS, 'rgba(255,255,255,0.62)', 4, 'left');
+    dvText(g, '每日一句', 1000, 64,
+      '22px ' + DV_SANS, 'rgba(255,255,255,0.62)', 3, 'right');
+    g.fillStyle = 'rgba(255,255,255,0.45)';
+    g.fillRect(80, 104, 64, 2);
+
+    // 量文字
+    const L = card.layout;
+    const qf = (card.en.length >= 90 ? 38 : 46);
+    const FQ = 'italic ' + qf + 'px ' + DV_SERIF;
+    const qLh = L === 2 ? 1.40 : (L === 4 ? 1.44 : 1.42);
+    const enLines = dvWrapWords(g, card.en, 920, FQ, 0.2);
+    const enH = enLines.length * qf * qLh;
+    const FZ = '27px ' + DV_SANS;
+    const zhLines = dvWrapChars(g, card.zh, 920, FZ, 0);
+    const zhH = zhLines.length * 27 * 1.62;
+    const FS = '24px ' + DV_SANS;
+    const srcH = 30;
+    const statsH = 22 + 23 + 6 + 47;
+    const blockH = enH + 26 + zhH + 22 + srcH + 30 + statsH;
+
+    let y0;
+    if (L === 1 || L === 2) y0 = (DV_H - 200) - blockH;
+    else if (L === 3) y0 = 186;
+    else y0 = DV_H * 0.5 - blockH * 0.46;
+    y0 = Math.max(150, y0);
+
+    const txtX = L === 1 || L === 3 ? 80 : (L === 2 ? 1000 : 540);
+    const align = L === 1 || L === 3 ? 'left' : (L === 2 ? 'right' : 'center');
+
+    // 引号标记
+    g.font = '74px ' + DV_SERIF;
+    if (L === 4) dvText(g, '“', 540, y0 - 52, '74px ' + DV_SERIF, 'rgba(255,255,255,0.22)', 0, 'center');
+    else if (L === 2) dvText(g, '“', 1000, y0 - 46, '74px ' + DV_SERIF, 'rgba(255,255,255,0.22)', 0, 'right');
+    else dvText(g, '“', 74, y0 - 46, '74px ' + DV_SERIF, 'rgba(255,255,255,0.22)', 0, 'left');
+
+    // 原句
+    g.shadowColor = 'rgba(0,0,0,0.55)';
+    g.shadowBlur = 18;
+    g.shadowOffsetY = 2;
+    let y = y0;
+    enLines.forEach(line => {
+      dvText(g, line, txtX, y, FQ, '#ffffff', 0.2, align);
+      y += qf * qLh;
+    });
+    g.shadowColor = 'transparent';
+    g.shadowBlur = 0;
+    g.shadowOffsetY = 0;
+
+    // 中文
+    y = y0 + enH + 26;
+    zhLines.forEach(line => {
+      dvText(g, line, txtX, y, FZ, 'rgba(255,255,255,0.90)', 0, align);
+      y += 27 * 1.62;
+    });
+
+    // 出处
+    y = y0 + enH + 26 + zhH + 22;
+    dvText(g, '—— ' + card.source, txtX, y, FS, 'rgba(255,255,255,0.62)', 0.5, align);
+
+    // 数据条（含 学习第 N 天）
+    const stats = { total: total, studied: counts.studied, reviewed: counts.reviewed };
+    dvStats(g, stats, y + 30, align === 'right' ? 'right' : (align === 'center' ? 'center' : 'left'));
+
+    // 页脚
+    dvText(g, 'Dog Verb　每日一句', 1000, DV_H - 40 - 24, '20px ' + DV_SANS, 'rgba(255,255,255,0.50)', 1, 'right');
+
+    await paintSettled();
+    return {
+      blob: await canvasBlob(canvas),
+      quote: { en: card.en, zh: card.zh, source: card.source },
+      dayKey,
+      day: card.day,
+      studied: counts.studied,
+      reviewed: counts.reviewed
+    };
+  }
+  async function renderQuoteCard(dayKey) { return dvRenderQuoteCard(dayKey); }
   function closeShareSheet() { const el = document.getElementById('sharesheet'); if (el) el.remove(); }
   function showShareSheet(dataUrl, filename) {
     closeShareSheet();

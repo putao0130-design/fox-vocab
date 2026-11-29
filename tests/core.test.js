@@ -244,9 +244,9 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v40'"));
-assert.ok(sw.includes('Official Pages is at v=40 / dog-verb-shell-v40'));
-assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=32') && indexHtml.includes('app.js?v=40') && indexHtml.includes('sw.js?v=40') && indexHtml.includes('sync-app.js?v=40') && indexHtml.includes('client-adapter.js?v=40'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v41'"));
+assert.ok(sw.includes('Official Pages is at v=41 / dog-verb-shell-v41'));
+assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=32') && indexHtml.includes('app.js?v=41') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=41') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
 assert.ok(indexHtml.includes('data/books-index.js?v=31') && sw.includes('./data/books-index.js?v=31'));
@@ -265,7 +265,7 @@ assert.ok(sw.includes('inria-serif-italic.woff2?v=22') && sw.includes('noto-seri
 assert.ok(indexHtml.includes('install-v18/apple-180.png?v=18') && sw.includes('install-v18/icon-512.png?v=18') && sw.includes('manifest.webmanifest?v=18'));
 assert.ok(!indexHtml.includes('?v=23') && !sw.includes('?v=23') && !sw.includes('shell-v23'));
 const appJs = fs.readFileSync(nodePath.join(__dirname, '../app.js'), 'utf8');
-assert.ok(appJs.includes("'本日学习 ' + counts.studied + ' 个，复习 ' + counts.reviewed + ' 个'"));
+assert.ok(appJs.includes("k: '学习第'") && appJs.includes("k: '今日新学'") && appJs.includes("k: '今日复习'"));
 assert.ok(appJs.includes('wallabi-beach.jpg?v=22') && appJs.includes('logo-doubao-2048.png?v=22'));
 assert.ok(appJs.includes('kubota-garden-seattle.jpg?v=22') && appJs.includes('lyon-riverside-terrace.jpg?v=22'));
 assert.ok(appJs.includes('assets/dog-mascot.png?v=15') && !appJs.includes('dog-mascot-transparent'));
