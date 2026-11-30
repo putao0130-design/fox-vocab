@@ -661,26 +661,30 @@
     (remote.customBooks || []).forEach(function (b) { custom[b.id] = b; });
     next.customBooks = Object.keys(custom).filter(function (id) { return !tomb[id]; }).map(function (id) { return custom[id]; });
     Object.keys(tomb).forEach(function (id) { if (next.books[id]) delete next.books[id]; });
-    const sums = {};
+    const rem = {};
     Object.keys(remote.days || {}).forEach(function (key) {
       const row = remote.days[key];
       if (!row || row.zone !== 'device-local') return;
-      const cur = sums[row.day] || { new: 0, review: 0, correct: 0, wrong: 0 };
-      cur.new += num(row.new); cur.review += num(row.review); cur.correct += num(row.correct); cur.wrong += num(row.wrong);
-      sums[row.day] = cur;
+      const day = row.day || key;
+      const cur = rem[day] || { new: 0, review: 0, correct: 0, wrong: 0 };
+      cur.new = Math.max(cur.new, num(row.new));
+      cur.review = Math.max(cur.review, num(row.review));
+      cur.correct = Math.max(cur.correct, num(row.correct));
+      cur.wrong = Math.max(cur.wrong, num(row.wrong));
+      rem[day] = cur;
     });
     next.days = next.days || {};
     const dayKeys = {};
     Object.keys(next.days).forEach(function (day) { dayKeys[day] = 1; });
-    Object.keys(sums).forEach(function (day) { dayKeys[day] = 1; });
+    Object.keys(rem).forEach(function (day) { dayKeys[day] = 1; });
     Object.keys(dayKeys).forEach(function (day) {
       const loc = next.days[day] || {};
-      const rem = sums[day] || {};
+      const r2 = rem[day] || {};
       next.days[day] = {
-        new: Math.max(num(loc.new), num(rem.new)),
-        review: Math.max(num(loc.review), num(rem.review)),
-        correct: Math.max(num(loc.correct), num(rem.correct)),
-        wrong: Math.max(num(loc.wrong), num(rem.wrong))
+        new: Math.max(num(loc.new), num(r2.new)),
+        review: Math.max(num(loc.review), num(r2.review)),
+        correct: Math.max(num(loc.correct), num(r2.correct)),
+        wrong: Math.max(num(loc.wrong), num(r2.wrong))
       };
     });
     const marks = {};
