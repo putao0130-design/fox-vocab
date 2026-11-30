@@ -187,7 +187,13 @@ function followView(headword, index, wrongKey) {
   // 宠物
   const HUNGER_PER_DAY = 25, FEED_HUNGER = 10, FEED_XP = 10;
   function foxLevel(xp) { return Math.floor(Math.sqrt((xp || 0) / 20)) + 1; }
-  function foxAge(mastered, total) { const months = total ? Math.min(12, mastered / total * 12) : 0; return { months, years: months / 12, label: months >= 12 ? '1岁' : months.toFixed(1) + ' 个月' }; }
+  function foxAge(studyDays, mastered, peak){
+  const a=(studyDays||0)/8, b=(mastered||0)/60;
+  let months=Math.min(12,a+0.35*b);
+  if(peak&&peak>months) months=peak;
+  months=Math.round(months*10)/10;
+  return {months, years:months/12, peak:months, label: months>=12?'1岁':months.toFixed(1)+' 个月'};
+}
   function foxStage(months) { if (months >= 12) return { name: '成犬', emoji: '🐶' }; if (months >= 6) return { name: '青年小狗', emoji: '🐶' }; if (months >= 2) return { name: '少年小狗', emoji: '🐶' }; return { name: '幼崽', emoji: '🐶' }; }
   function foxMood(h) { return h >= 80 ? '开心 😄' : h >= 50 ? '还行 🙂' : h >= 20 ? '饿了 😟' : '非常饿 😢'; }
   function applyHunger(fox, studyDays, todayKey) {

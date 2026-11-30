@@ -1,10 +1,10 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell query is v=44: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=44 / dog-verb-shell-v44. */
-const CACHE = 'dog-verb-shell-v44';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell query is v=45: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=45 / dog-verb-shell-v45. */
+const CACHE = 'dog-verb-shell-v45';
 const SHELL = [
   './index.html',
   './style.css?v=32',
-  './app.js?v=42',
-  './core.js?v=32',
+  './app.js?v=43',
+  './core.js?v=33',
   './sync-wire.js?v=33',
   './sync-client.js?v=33',
   './sync-prep.js?v=34',
@@ -28,6 +28,10 @@ const SHELL = [
   './vendor/ts-fsrs.umd.js',
   './assets/dog-mascot.png?v=15',
   './assets/dog-mascot-transparent.png?v=22',
+  './assets/dog-s0.png?v=45',
+  './assets/dog-s1.png?v=45',
+  './assets/dog-s2.png?v=45',
+  './assets/dog-s3.png?v=45',
   './assets/paw.svg?v=15',
   './assets/paw-check-128.png',
   './assets/icons/logo-doubao-2048.png?v=22',

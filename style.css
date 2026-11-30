@@ -210,6 +210,8 @@ textarea{margin-top:12px;resize:vertical}
 @keyframes earwR{0%,32%,59%,100%{transform:rotate(0)}40%{transform:rotate(16deg)}48%{transform:rotate(-14deg)}55%{transform:rotate(8deg)}}
 @keyframes drip{0%,65%,92%,100%{transform:translate(-50%,0) scale(.4);opacity:0}71%{opacity:1;transform:translate(-50%,0) scale(1.2)}84%{opacity:1;transform:translate(-50%,340%) scale(1)}92%{opacity:0;transform:translate(-50%,480%) scale(.4)}}
 @keyframes bounce{30%{transform:translateY(-18px) scale(1.04,.96)}60%{transform:translateY(0) scale(1.06,.94)}}
+.dogsvg.sleep{animation:breath 3.5s ease-in-out infinite}
+@keyframes breath{0%,100%{transform:scale(1,1)}50%{transform:scale(1.015,1.03)}}
 .petcard{text-align:center;background:linear-gradient(180deg,var(--accs),var(--card) 60%)}
 .pethead{display:flex;justify-content:space-between;align-items:flex-start;text-align:left}
 .lv{background:var(--color-accent);color:var(--color-ink);font-weight:800;border-radius:12px;padding:6px 12px}
