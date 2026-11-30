@@ -36,7 +36,7 @@
   // ---------- 存储 ----------
   function defaultState() {
     return { v: 2, bookId: INDEX[0] && INDEX[0].id, settings: { dailyNew: 20, autoPlay: true }, books: {}, customBooks: [], days: {}, studyDays: [],
-      fox: { food: 0, xp: 0, hunger: 80, lastCheck: today(), fed: 0, name: '小狗' }, noticeSeen: '' };
+      fox: { food: 0, xp: 0, hunger: 80, lastCheck: today(), fed: 0, name: '小狗', agePeak: 0 }, noticeSeen: '' };
   }
   function normalize(s) {
     const d = defaultState(); const o = Object.assign(d, s);
@@ -347,18 +347,20 @@
     scheduleIme();
   }
 
-  // ---------- 锁定稿小狗 PNG（四阶段同一张图） ----------
+  // ---------- 四阶段小狗 PNG ----------
   function stageIdx(months) { return months >= 12 ? 3 : months >= 6 ? 2 : months >= 2 ? 1 : 0; }
   const STAGE_NAMES = ['幼崽', '少年', '青年', '成犬'];
-  const PET_SRC = 'assets/dog-mascot.png?v=15';
+  const PET_SRC = ['assets/dog-s0.png?v=45','assets/dog-s1.png?v=45','assets/dog-s2.png?v=45','assets/dog-s3.png?v=45'];
   function dogSVG(stage, hunger, cls) {
     const st = Math.max(0, Math.min(3, stage | 0));
     const sad = hunger < 20, hungry = hunger < 50;
     const mood = sad ? 'sad' : hungry ? 'hungry' : 'happy';
     const extra = cls || '';
-    const img = `<img src="${PET_SRC}" alt="" width="1024" height="1024" decoding="async">`;
-    if (!/idle|bounce/.test(extra)) {
-      return `<img class="dogsvg s${st} ${mood} ${extra}" src="${PET_SRC}" alt="小狗${STAGE_NAMES[st]}" width="1024" height="1024" decoding="async">`;
+    const src = PET_SRC[st];
+    const img = `<img src="${src}" alt="" width="1024" height="1024" decoding="async">`;
+    if (st === 0 || !/idle|bounce/.test(extra)) {
+      const sleep = st === 0 ? 'sleep ' : '';
+      return `<img class="dogsvg s${st} ${mood} ${sleep}${extra}" src="${src}" alt="小狗${STAGE_NAMES[st]}" width="1024" height="1024" decoding="async">`;
     }
     return `<div class="dogsvg petpose s${st} ${mood} ${extra}" role="img" aria-label="小狗${STAGE_NAMES[st]}">
       <div class="sway">
@@ -375,7 +377,9 @@
   window.__dogSVG = dogSVG;
 
   function foxInfo() {
-    const total = W().length, m = masteredCount(), age = C.foxAge(m, total), st = stageIdx(age.months), lv = C.foxLevel(S.fox.xp);
+    const total = W().length, m = masteredCount(), age = C.foxAge(S.studyDays.length, m, S.fox.agePeak);
+    S.fox.agePeak = age.peak;
+    const st = stageIdx(age.months), lv = C.foxLevel(S.fox.xp);
     return { total, m, age, st, lv };
   }
   function greeting() {
@@ -1705,7 +1709,7 @@ const SHARE_CARDS = [
     S.fox = C.applyHunger(S.fox, S.studyDays, today()); save();
     const f = S.fox, fi = foxInfo(), { total, m, age, lv } = fi;
     const nextXp = Math.pow(lv, 2) * 20, curXp = Math.pow(lv - 1, 2) * 20;
-    const size = 170 + fi.st * 30;
+    const size = 150 + fi.st * 35;
     $app.innerHTML = `<div class="card petcard">
       <div class="pethead"><div><h2>${esc(f.name)} <button class="ghost sm" id="rn">改名</button></h2><div class="muted">${C.foxStage(age.months).name} · 月龄 <b>${age.label}</b></div></div><div class="lv">Lv.${lv}</div></div>
       <div class="stage s${fi.st}"><div class="bubble">${fedN ? `谢谢你的狗粮！好好吃 💕` : greeting()}</div><div class="dogbox" id="dogbox" style="width:${size}px">${dogSVG(fi.st, f.hunger, 'idle' + (fedN ? ' bounce' : ''))}</div></div>
@@ -1716,7 +1720,7 @@ const SHARE_CARDS = [
       <div class="feedrow"><div class="foodbag">🦴<b>${f.food}</b><small>狗粮</small></div><button class="primary" id="f1" ${f.food ? '' : 'disabled'}>喂 1 份</button><button class="ghost" id="fa" ${f.food ? '' : 'disabled'}>全部喂掉</button></div>
       <div id="msg"></div>
       <div class="stages">${STAGE_NAMES.map((n, i) => `<div class="${i <= fi.st ? 'on' : ''}">${dogSVG(i, 100)}<span>${n}</span></div>`).join('')}</div></div>
-      <details class="card rules"><summary>成长规则</summary><div class="muted">规则：到期复习答对且下次间隔 ≥ 1 天 +1 狗粮；单词「掌握」（FSRS 复习间隔达到 ${C.MASTER_DAYS} 天及以上）+5 狗粮，之后答错会失去掌握状态。喂 1 份 = 饱食度 +10、经验 +10。哪天没学习，饱食度 −${C.HUNGER_PER_DAY}。月龄只由当前词书（「${esc(BOOK.name)}」）的掌握词数决定：整本词书全部掌握 = 1岁（12 个月）。成长阶段：幼崽(&lt;2月)→少年(2月)→青年(6月)→成犬(1岁)。累计喂食 ${f.fed || 0} 次。</div></details>`;
+      <details class="card rules"><summary>成长规则</summary><div class="muted">规则：到期复习答对且下次间隔 ≥ 1 天 +1 狗粮；单词「掌握」（FSRS 复习间隔达到 ${C.MASTER_DAYS} 天及以上）+5 狗粮，之后答错会失去掌握状态。喂 1 份 = 饱食度 +10、经验 +10。哪天没学习，饱食度 −${C.HUNGER_PER_DAY}。月龄由累计学习天数和掌握词数共同决定：学习天数÷8 + 0.35×（掌握词数÷60），最高 12 个月（1岁），且只增不减。成长阶段：幼崽(&lt;2月)→少年(2月)→青年(6月)→成犬(1岁)。累计喂食 ${f.fed || 0} 次。</div></details>`;
     const doFeed = (n, btn) => {
       let c = 0; while (c < n) { const r = C.feed(S.fox); if (!r.ok) break; S.fox = r.fox; c++; } save();
       const from = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
