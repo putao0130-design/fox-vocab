@@ -185,7 +185,9 @@ function followView(headword, index, wrongKey) {
   }
 
   // 宠物
-  const HUNGER_PER_DAY = 25, FEED_HUNGER = 10, FEED_XP = 10;
+  const HUNGER_PER_DAY = 30, FEED_HUNGER = 20, FEED_XP = 1;
+  const FOOD_DAILY_CAP = 6;
+  const XP_NEW = 1, XP_REVIEW = 1, XP_MASTER = 5, XP_DAILY = 5;
   function foxLevel(xp) { return Math.floor(Math.sqrt((xp || 0) / 20)) + 1; }
   function foxAge(studyDays, mastered, peak){
   const a=(studyDays||0)/8, b=(mastered||0)/60;
@@ -199,7 +201,17 @@ function followView(headword, index, wrongKey) {
   function applyHunger(fox, studyDays, todayKey) {
     const f = Object.assign({}, fox); const last = f.lastCheck || todayKey; const set = new Set(studyDays); let k = last;
     while (daysBetween(k, todayKey) > 0) { if (!set.has(k)) f.hunger = Math.max(0, f.hunger - HUNGER_PER_DAY); k = shiftDay(k, 1); }
-    f.lastCheck = todayKey; return f;
+    f.lastCheck = todayKey;
+    if (f.dayXpDay == null) f.dayXpDay = '';
+    return f;
+  }
+  function addFood(fox, n, todayKey){
+    const f = Object.assign({}, fox);
+    if (f.foodDay !== todayKey) { f.foodDay = todayKey; f.foodGain = 0; }
+    const room = Math.max(0, FOOD_DAILY_CAP - (f.foodGain||0));
+    const add = Math.min(n, room);
+    f.food = (f.food||0) + add; f.foodGain = (f.foodGain||0) + add;
+    return {fox:f, added:add, capped: add < n};
   }
   function feed(fox) { if (fox.food <= 0) return { fox, ok: false }; const f = Object.assign({}, fox); f.food--; f.hunger = Math.min(100, f.hunger + FEED_HUNGER); f.xp += FEED_XP; f.fed = (f.fed || 0) + 1; return { fox: f, ok: true }; }
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -1046,6 +1058,6 @@ function followView(headword, index, wrongKey) {
     return sortSenses(out);
   }
 
-  const api = { MIN, DAY, MASTER_DAYS, Rating, RATING_LABELS, State: F.State, V1_INTERVALS, dayKey, daysBetween, shiftDay, emptyCard, learnCard, isDue, grade, markKnown, preview, fmtInterval, intervalDays, migrateCard, migrate, audioUrl, pickVoice, streak, monthGrid, dailyQuote, findForm, makeCloze, hasExample, norm, answerMatch, dictationMatch, learnDictationKind, followPress, followView, checkSentence, foxLevel, foxAge, foxStage, foxMood, applyHunger, feed, shuffle, HUNGER_PER_DAY, wordCandidates, findInLists, maskExampleZh, revealExampleZh, lemmaHint, parseYoudaoEntry, parseWiktionaryEntry, classifyLookupError, lookupFailureMessage, imeBottom, etymologyOf, sensesOf, sortSenses };
+  const api = { MIN, DAY, MASTER_DAYS, Rating, RATING_LABELS, State: F.State, V1_INTERVALS, dayKey, daysBetween, shiftDay, emptyCard, learnCard, isDue, grade, markKnown, preview, fmtInterval, intervalDays, migrateCard, migrate, audioUrl, pickVoice, streak, monthGrid, dailyQuote, findForm, makeCloze, hasExample, norm, answerMatch, dictationMatch, learnDictationKind, followPress, followView, checkSentence, foxLevel, foxAge, foxStage, foxMood, applyHunger, addFood, feed, shuffle, HUNGER_PER_DAY, FEED_HUNGER, FEED_XP, FOOD_DAILY_CAP, XP_NEW, XP_REVIEW, XP_MASTER, XP_DAILY, wordCandidates, findInLists, maskExampleZh, revealExampleZh, lemmaHint, parseYoudaoEntry, parseWiktionaryEntry, classifyLookupError, lookupFailureMessage, imeBottom, etymologyOf, sensesOf, sortSenses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VocabCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
