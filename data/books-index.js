@@ -41,5 +41,33 @@ window.VOCAB_BOOK_INDEX = [
   "description": "词根词缀同源词表，释义来自 ECDICT。",
   "count": 434,
   "file": "data/book-wp-452.js"
+ },
+ {
+  "id": "nce-1",
+  "name": "新概念第1册",
+  "description": "生词 866 个，含音标、词性、释义与本课例句。",
+  "count": 866,
+  "file": "data/book-nce-1.js"
+ },
+ {
+  "id": "nce-2",
+  "name": "新概念第2册",
+  "description": "生词 835 个，含音标、词性、释义与本课例句。",
+  "count": 835,
+  "file": "data/book-nce-2.js"
+ },
+ {
+  "id": "nce-3",
+  "name": "新概念第3册",
+  "description": "生词 1050 个，含音标、词性、释义与本课例句。",
+  "count": 1050,
+  "file": "data/book-nce-3.js"
+ },
+ {
+  "id": "nce-4",
+  "name": "新概念第4册",
+  "description": "生词 784 个，含音标、词性、释义与本课例句。",
+  "count": 784,
+  "file": "data/book-nce-4.js"
  }
 ];
