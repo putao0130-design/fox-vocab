@@ -170,8 +170,26 @@ assert.strictEqual(C.foxAge(11, 273).months, 3); assert.strictEqual(C.foxAge(11,
 assert.strictEqual(C.foxAge(0, 0).months, 0); assert.strictEqual(C.foxAge(96, 0).label, '1岁');
 assert.strictEqual(C.foxAge(11, 273, 4.5).months, 4.5); assert.strictEqual(C.foxAge(11, 273, 2).months, 3);
 let f = { food: 2, xp: 0, hunger: 100, lastCheck: '2026-11-01' };
-f = C.applyHunger(f, ['2026-11-01'], '2026-11-04'); assert.strictEqual(f.hunger, 50);
-f = C.feed(f).fox; assert.deepStrictEqual([f.food, f.hunger, f.xp], [1, 60, 10]);
+f = C.applyHunger(f, ['2026-11-01'], '2026-11-04'); assert.strictEqual(f.hunger, 40);
+assert.strictEqual(f.dayXpDay, '');
+f = C.feed(f).fox; assert.deepStrictEqual([f.food, f.hunger, f.xp], [1, 60, 1]);
+assert.strictEqual(C.HUNGER_PER_DAY, 30);
+assert.strictEqual(C.FEED_HUNGER, 20);
+assert.strictEqual(C.FEED_XP, 1);
+assert.strictEqual(C.FOOD_DAILY_CAP, 6);
+let bag = { food: 0, foodDay: '', foodGain: 0 };
+const d = '2026-11-30';
+for (let i = 0; i < 30; i++) { const r = C.addFood(bag, 0, d); bag = r.fox; assert.strictEqual(r.added, 0); assert.strictEqual(r.capped, false); }
+assert.strictEqual(bag.food, 0); assert.strictEqual(bag.foodGain, 0);
+let gained = 0, last;
+for (let i = 0; i < 10; i++) { last = C.addFood(bag, i % 2 ? 5 : 1, d); bag = last.fox; gained += last.added; }
+assert.strictEqual(gained, 6);
+assert.strictEqual(bag.food, 6);
+assert.strictEqual(bag.foodGain, 6);
+assert.strictEqual(last.capped, true);
+assert.strictEqual(last.added, 0);
+const nextDay = C.addFood(bag, 5, '2026-12-01');
+assert.strictEqual(nextDay.added, 5); assert.strictEqual(nextDay.fox.foodGain, 5); assert.strictEqual(nextDay.capped, false);
 // 词书数据
 global.window = {}; const books = {}; window.__registerBook = b => books[b.id] = b;
 require('../data/books-index.js'); for (const b of window.VOCAB_BOOK_INDEX) require('../' + b.file);
@@ -248,14 +266,14 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v46'"));
-assert.ok(sw.includes('Official Pages is at v=46 / dog-verb-shell-v46'));
-assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=34') && indexHtml.includes('app.js?v=43') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=41') && indexHtml.includes('client-adapter.js?v=41'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v47'"));
+assert.ok(sw.includes('Official Pages is at v=47 / dog-verb-shell-v47'));
+assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=35') && indexHtml.includes('app.js?v=44') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=41') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
 assert.ok(indexHtml.includes('data/books-index.js?v=43') && sw.includes('./data/books-index.js?v=43'));
 assert.ok(indexHtml.includes('data/notice.js?v=44') && sw.includes('./data/notice.js?v=44'));
-assert.ok(indexHtml.indexOf('data/notice.js?v=44') < indexHtml.indexOf('app.js?v=43'));
+assert.ok(indexHtml.indexOf('data/notice.js?v=44') < indexHtml.indexOf('app.js?v=44'));
 global.window = global.window || {};
 require('../data/notice.js');
 assert.strictEqual(window.DV_NOTICE.version, '5.0');

@@ -1,10 +1,10 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell query is v=46: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=46 / dog-verb-shell-v46. */
-const CACHE = 'dog-verb-shell-v46';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell query is v=47: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=47 / dog-verb-shell-v47. */
+const CACHE = 'dog-verb-shell-v47';
 const SHELL = [
   './index.html',
   './style.css?v=32',
-  './app.js?v=43',
-  './core.js?v=34',
+  './app.js?v=44',
+  './core.js?v=35',
   './sync-wire.js?v=33',
   './sync-client.js?v=33',
   './sync-prep.js?v=34',

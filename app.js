@@ -36,7 +36,7 @@
   // ---------- 存储 ----------
   function defaultState() {
     return { v: 2, bookId: INDEX[0] && INDEX[0].id, settings: { dailyNew: 20, autoPlay: true }, books: {}, customBooks: [], days: {}, studyDays: [],
-      fox: { food: 0, xp: 0, hunger: 80, lastCheck: today(), fed: 0, name: '小狗', agePeak: 0 }, noticeSeen: '' };
+      fox: { food: 0, xp: 0, hunger: 80, lastCheck: today(), fed: 0, name: '小狗', agePeak: 0, foodDay: '', foodGain: 0, dayXpDay: '', xpCalibrated: false }, noticeSeen: '' };
   }
   function normalize(s) {
     const d = defaultState(); const o = Object.assign(d, s);
@@ -166,6 +166,23 @@
   const auto = w => { if (S.settings.autoPlay) setTimeout(() => speak(w), 150); };
   const sayBtn = w => `<button class="say" onclick="event.stopPropagation();__speak('${esc(w)}')" title="英音发音" aria-label="英音发音">🔊</button>`;
 
+  // 学习经验加分：新学 +XP_NEW，到期复习答对 +XP_REVIEW，掌握再加 XP_MASTER，每日首次学习 +XP_DAILY
+  function awardStudyXp(kind) {
+    const k = today();
+    let add = 0;
+    if (kind === 'new') add += C.XP_NEW;
+    if (kind === 'advance' || kind === 'mastered') add += C.XP_REVIEW;
+    if (kind === 'mastered') add += C.XP_MASTER;
+    if (S.fox.dayXpDay !== k) { add += C.XP_DAILY; S.fox.dayXpDay = k; }
+    S.fox.xp = (S.fox.xp || 0) + add;
+    return add;
+  }
+  function takeFood(n) {
+    const r = C.addFood(S.fox, n, today());
+    S.fox = r.fox;
+    return r;
+  }
+
   // 记录答题，喂给 FSRS
   function record(w, rating) {
     if (typeof rating === 'boolean') rating = rating ? C.Rating.Good : C.Rating.Again;
@@ -176,10 +193,25 @@
     const r = C.grade(card, rating, now()); cs[w.word] = r.card;
     if (wasDue) d.review++;
     const nxt = '下次复习：' + C.fmtInterval(r.card.due - now()) + '后';
-    if (r.event === 'advance') { if (r.card.scheduled_days >= 1) { S.fox.food += 1; msg = '复习成功，获得 1 份狗粮 🦴；'; } msg += nxt; }
-    else if (r.event === 'mastered') { S.fox.food += 5; msg = '🎉 已掌握（复习间隔 ≥ ' + C.MASTER_DAYS + ' 天）！获得 5 份狗粮 🦴；' + nxt; }
-    else if (r.event === 'lapse') msg = '答错了，记忆强度下调：' + nxt;
-    else msg = '（未到复习时间的额外练习，不改变复习计划）';
+    if (r.event === 'advance') {
+      if (r.card.scheduled_days >= 1) {
+        const fr = takeFood(1);
+        if (fr.added) msg = '复习成功，获得 ' + fr.added + ' 份狗粮 🦴；';
+        if (fr.capped) msg += '今天粮够了；';
+      }
+      awardStudyXp('advance');
+      msg += nxt;
+    }
+    else if (r.event === 'mastered') {
+      const fr = takeFood(5);
+      msg = '🎉 已掌握（复习间隔 ≥ ' + C.MASTER_DAYS + ' 天）！';
+      if (fr.added) msg += '获得 ' + fr.added + ' 份狗粮 🦴；';
+      if (fr.capped) msg += '今天粮够了；';
+      awardStudyXp('mastered');
+      msg += nxt;
+    }
+    else if (r.event === 'lapse') { awardStudyXp('touch'); msg = '答错了，记忆强度下调：' + nxt; }
+    else { awardStudyXp('touch'); msg = '（未到复习时间的额外练习，不改变复习计划）'; }
     save(); return msg;
   }
 
@@ -1495,7 +1527,7 @@ const SHARE_CARDS = [
       <button class="ghost block" id="known">😎 太熟了，直接标为掌握</button>`;
       const add = (rating, known) => {
         cards()[w.word] = known ? C.markKnown(null, now()) : C.learnCard(rating, now());
-        dayStat().new++; markStudied(); if (known) S.fox.food += 5;
+        dayStat().new++; markStudied(); takeFood(0); awardStudyXp('new');
         if (SESS) { SESS.done++; if (known || rating > 1) SESS.correct++; }
         save();
         learnDict = { entry: w, kind: C.learnDictationKind(dayStat().new) };
@@ -1705,27 +1737,44 @@ const SHARE_CARDS = [
     };
   };
 
+  function calibrateFoxXp() {
+    if (S.fox.xpCalibrated) return;
+    const f = S.fox;
+    if ((f.food || 0) > 60) {
+      f.xp = (f.xp || 0) + (f.food - 60) * 5;
+      f.food = 60;
+    }
+    const learnedN = BOOK ? learned().length : 0;
+    const masteredN = BOOK ? masteredCount() : 0;
+    const base = learnedN * C.XP_NEW + masteredN * C.XP_MASTER + S.studyDays.length * 10;
+    f.xp = Math.max(f.xp || 0, base);
+    f.xpCalibrated = true;
+    save();
+  }
   views.pet = function (fedN) {
     S.fox = C.applyHunger(S.fox, S.studyDays, today()); save();
+    calibrateFoxXp();
     const f = S.fox, fi = foxInfo(), { total, m, age, lv } = fi;
     const nextXp = Math.pow(lv, 2) * 20, curXp = Math.pow(lv - 1, 2) * 20;
     const size = 150 + fi.st * 35;
     $app.innerHTML = `<div class="card petcard">
       <div class="pethead"><div><h2>${esc(f.name)} <button class="ghost sm" id="rn">改名</button></h2><div class="muted">${C.foxStage(age.months).name} · 月龄 <b>${age.label}</b></div></div><div class="lv">Lv.${lv}</div></div>
-      <div class="stage s${fi.st}"><div class="bubble">${fedN ? `谢谢你的狗粮！好好吃 💕` : greeting()}</div><div class="dogbox" id="dogbox" style="width:${size}px">${dogSVG(fi.st, f.hunger, 'idle' + (fedN ? ' bounce' : ''))}</div></div>
+      <div class="stage s${fi.st}"><div class="bubble">${fedN ? `谢谢你的狗粮！饱食 +${fedN * C.FEED_HUNGER}、经验 +${fedN * C.FEED_XP} 💕` : greeting()}</div><div class="dogbox" id="dogbox" style="width:${size}px">${dogSVG(fi.st, f.hunger, 'idle' + (fedN ? ' bounce' : ''))}</div></div>
       <div class="mood">心情：${C.foxMood(f.hunger)}</div>
       <div class="meter"><span>🎂 年龄</span><div class="bar"><i style="width:${(age.years * 100).toFixed(1)}%"></i></div><small>掌握 ${m}/${total}</small></div>
       <div class="meter"><span>🍗 饱食度</span><div class="bar ${f.hunger < 50 ? 'warn' : 'full'}"><i style="width:${f.hunger}%"></i></div><small>${f.hunger}/100</small></div>
       <div class="meter"><span>⭐ 经验</span><div class="bar xp"><i style="width:${((f.xp - curXp) / (nextXp - curXp) * 100).toFixed(1)}%"></i></div><small>${f.xp}/${nextXp}</small></div>
-      <div class="feedrow"><div class="foodbag">🦴<b>${f.food}</b><small>狗粮</small></div><button class="primary" id="f1" ${f.food ? '' : 'disabled'}>喂 1 份</button><button class="ghost" id="fa" ${f.food ? '' : 'disabled'}>全部喂掉</button></div>
+      <div class="feedrow"><div class="foodbag">🦴<b>${f.food}</b><small>狗粮</small></div><button class="primary" id="f1" ${f.hunger >= 95 || !f.food ? 'disabled' : ''}>${f.hunger >= 95 ? '它吃饱了' : '喂 1 份'}</button><button class="ghost" id="fa" ${f.hunger >= 95 || !f.food ? 'disabled' : ''}>${f.hunger >= 95 ? '它吃饱了' : '喂到饱'}</button></div>
       <div id="msg"></div>
       <div class="stages">${STAGE_NAMES.map((n, i) => `<div class="${i <= fi.st ? 'on' : ''}">${dogSVG(i, 100)}<span>${n}</span></div>`).join('')}</div></div>
-      <details class="card rules"><summary>成长规则</summary><div class="muted">规则：到期复习答对且下次间隔 ≥ 1 天 +1 狗粮；单词「掌握」（FSRS 复习间隔达到 ${C.MASTER_DAYS} 天及以上）+5 狗粮，之后答错会失去掌握状态。喂 1 份 = 饱食度 +10、经验 +10。哪天没学习，饱食度 −${C.HUNGER_PER_DAY}。月龄由累计学习天数和掌握词数共同决定：学习天数÷8 + 0.35×（掌握词数÷60），最高 12 个月（1岁），且只增不减。成长阶段：幼崽(&lt;2月)→少年(2月)→青年(6月)→成犬(1岁)。累计喂食 ${f.fed || 0} 次。</div></details>`;
+      <details class="card rules"><summary>成长规则</summary><div class="muted">规则：饱食每天 −${C.HUNGER_PER_DAY}（学不学都掉）。喂 1 份 = 饱食度 +${C.FEED_HUNGER}、经验 +${C.FEED_XP}。每日最多获得 ${C.FOOD_DAILY_CAP} 份粮，认识新词不产粮。到期复习答对且下次间隔 ≥ 1 天 +1 狗粮；单词「掌握」（FSRS 复习间隔达到 ${C.MASTER_DAYS} 天及以上）+5 狗粮，之后答错会失去掌握状态。经验来自学习（新学 ${C.XP_NEW} / 复习 ${C.XP_REVIEW} / 掌握 ${C.XP_MASTER} / 打卡 ${C.XP_DAILY}）。月龄由累计学习天数和掌握词数共同决定：学习天数÷8 + 0.35×（掌握词数÷60），最高 12 个月（1岁），且只增不减。成长阶段：幼崽(&lt;2月)→少年(2月)→青年(6月)→成犬(1岁)。累计喂食 ${f.fed || 0} 次。</div></details>`;
+    const fillN = Math.min(f.food, Math.ceil((100 - f.hunger) / C.FEED_HUNGER));
     const doFeed = (n, btn) => {
+      if (S.fox.hunger >= 95) return;
       let c = 0; while (c < n) { const r = C.feed(S.fox); if (!r.ok) break; S.fox = r.fox; c++; } save();
       const from = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
       views.pet(c);
-      $app.querySelector('#msg').innerHTML = `<div class="verdict ok">喂了 ${c} 份，小狗很满足 🐶💕</div>`;
+      $app.querySelector('#msg').innerHTML = `<div class="verdict ok">喂了 ${c} 份，饱食 +${c * C.FEED_HUNGER}、经验 +${c * C.FEED_XP} 🐶💕</div>`;
       const fb = $app.querySelector('#dogbox'); if (!fb || !from || reduced()) return;
       const to = fb.getBoundingClientRect();
       for (let i = 0; i < Math.min(c, 8); i++) { const e = document.createElement('div'); e.className = 'flyfood'; e.textContent = '🍖';
@@ -1733,7 +1782,7 @@ const SHARE_CARDS = [
         e.style.setProperty('--dx', (to.left + to.width / 2 - from.left - from.width / 2) + 'px'); e.style.setProperty('--dy', (to.top + to.height * .55 - from.top) + 'px'); e.style.animationDelay = i * 80 + 'ms';
         document.body.appendChild(e); setTimeout(() => e.remove(), 1000 + i * 80); }
     };
-    $app.querySelector('#f1').onclick = e => doFeed(1, e.currentTarget); $app.querySelector('#fa').onclick = e => doFeed(f.food, e.currentTarget);
+    $app.querySelector('#f1').onclick = e => doFeed(1, e.currentTarget); $app.querySelector('#fa').onclick = e => doFeed(fillN, e.currentTarget);
     $app.querySelector('#rn').onclick = () => { const n = prompt('给小狗起个名字', f.name); if (n && n.trim()) { S.fox.name = n.trim().slice(0, 20); save(); views.pet(); } };
   };
 
