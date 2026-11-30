@@ -9,7 +9,7 @@
   const MASTER_DAYS = 30; // 掌握：处于复习状态且本次排定间隔 ≥ 30 天
   const Rating = { Again: 1, Hard: 2, Good: 3, Easy: 4 };
   const RATING_LABELS = { 1: '忘了', 2: '难', 3: '记得', 4: '简单' };
-  const scheduler = F.fsrs(F.generatorParameters({ enable_fuzz: false, enable_short_term: true, request_retention: 0.9, maximum_interval: 365 }));
+  const scheduler = F.fsrs(F.generatorParameters({ enable_fuzz: false, enable_short_term: true, request_retention: 0.87, maximum_interval: 365 }));
   // v1 的固定间隔（用于迁移）
   const V1_INTERVALS = [5 * MIN, 30 * MIN, 1 * DAY, 2 * DAY, 4 * DAY, 7 * DAY, 15 * DAY, 30 * DAY];
 
