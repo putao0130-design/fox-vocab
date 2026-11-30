@@ -389,24 +389,134 @@
     const mood = sad ? 'sad' : hungry ? 'hungry' : 'happy';
     const extra = cls || '';
     const src = PET_SRC[st];
-    const img = `<img src="${src}" alt="" width="1024" height="1024" decoding="async">`;
-    if (st === 0 || !/idle|bounce/.test(extra)) {
-      const sleep = st === 0 ? 'sleep ' : '';
-      return `<img class="dogsvg s${st} ${mood} ${sleep}${extra}" src="${src}" alt="小狗${STAGE_NAMES[st]}" width="1024" height="1024" decoding="async">`;
-    }
-    return `<div class="dogsvg petpose s${st} ${mood} ${extra}" role="img" aria-label="小狗${STAGE_NAMES[st]}">
-      <div class="sway">
-        <div class="base">${img}</div>
-        <div class="head">
-          <div class="face">${img}</div>
-          <div class="earl">${img}</div>
-          <div class="earr">${img}</div>
-          <i class="drop" aria-hidden="true"></i>
-        </div>
-      </div>
-    </div>`;
+    const sleep = st === 0 ? 'sleep ' : '';
+    return `<img class="dogsvg dogimg s${st} ${mood} ${sleep}${extra}" src="${src}" alt="小狗${STAGE_NAMES[st]}" width="1024" height="1024" decoding="async">`;
   }
   window.__dogSVG = dogSVG;
+
+  const LIE_SRC = 'assets/dog-p1.png?v=47';
+  const HERO_ACTS = ['ear', 'spin', 'lie'];
+  const HERO_ACT_MS = { ear: 550, spin: 900, lie: 3000 };
+  let heroIdleTimer = 0, heroActTimer = 0, heroClickTimer = 0, heroPressTimer = 0;
+  let heroLastAct = '', heroBusy = false, heroHeld = false, heroBubbleN = 0;
+  function clearHeroTimers() {
+    clearTimeout(heroIdleTimer); heroIdleTimer = 0;
+    clearTimeout(heroActTimer); heroActTimer = 0;
+    clearTimeout(heroClickTimer); heroClickTimer = 0;
+    clearTimeout(heroPressTimer); heroPressTimer = 0;
+  }
+  function heroPet(hunger) {
+    const sad = hunger < 20, hungry = hunger < 50;
+    const mood = sad ? 'sad' : hungry ? 'hungry' : 'happy';
+    return `<div class="heropet" id="heropet"><div class="dogstage"><img class="dogimg sit ${mood}" src="${PET_SRC[1]}" alt="小狗${STAGE_NAMES[1]}" width="512" height="512" decoding="async"><img class="dogimg lie" src="${LIE_SRC}" alt="" width="512" height="512" decoding="async" aria-hidden="true"><span class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div><div class="dogshadow" aria-hidden="true"></div></div>`;
+  }
+  function heroBubbleList() {
+    const g = greeting();
+    const extra = ['今天的目标完成啦！你真的超棒 ✨', '打卡成功！明天也要来看我哦 🧡', '学习好认真，我都长大了一点点！'];
+    const out = [g];
+    extra.forEach(s => { if (g.indexOf(s) < 0) out.push(s); });
+    return out;
+  }
+  function bindHeroPet() {
+    clearHeroTimers();
+    heroBusy = false; heroHeld = false;
+    const root = $app.querySelector('.herofox');
+    const pet = $app.querySelector('#heropet');
+    const bubble = root && root.querySelector('.bubble');
+    if (!root || !pet) return;
+    const clsOf = { ear: 'act-ear', spin: 'act-spin', lie: 'act-lie' };
+    function stripActs() { pet.classList.remove('act-ear', 'act-spin', 'act-lie', 'act-lie-hold', 'act-lie-up'); }
+    function scheduleIdle() {
+      clearTimeout(heroIdleTimer);
+      if (reduced()) return;
+      const ms = 8000 + Math.floor(Math.random() * 4001);
+      heroIdleTimer = setTimeout(function () {
+        if (reduced() || document.body.dataset.view !== 'home' || !pet.isConnected) return;
+        if (heroBusy || heroHeld) { scheduleIdle(); return; }
+        const pool = HERO_ACTS.filter(a => a !== heroLastAct);
+        playAct(pool[Math.floor(Math.random() * pool.length)]);
+      }, ms);
+    }
+    function playAct(name) {
+      if (reduced() || heroHeld) return;
+      stripActs();
+      clearTimeout(heroActTimer);
+      pet.classList.add(clsOf[name]);
+      heroLastAct = name;
+      heroBusy = true;
+      heroActTimer = setTimeout(function () {
+        stripActs();
+        heroBusy = false;
+        scheduleIdle();
+      }, HERO_ACT_MS[name]);
+    }
+    function changeBubble() {
+      if (!bubble) return;
+      const list = heroBubbleList();
+      heroBubbleN = (heroBubbleN + 1) % list.length;
+      bubble.innerHTML = list[heroBubbleN];
+    }
+    function startHold() {
+      if (reduced()) return;
+      clearTimeout(heroActTimer);
+      stripActs();
+      heroBusy = true;
+      heroHeld = true;
+      heroLastAct = 'lie';
+      pet.classList.add('act-lie-hold');
+    }
+    function endHold() {
+      if (!heroHeld) return;
+      heroHeld = false;
+      pet.classList.remove('act-lie-hold');
+      pet.classList.add('act-lie-up');
+      clearTimeout(heroActTimer);
+      heroActTimer = setTimeout(function () {
+        stripActs();
+        heroBusy = false;
+        scheduleIdle();
+      }, 600);
+    }
+    let clicks = 0, ignoreClick = false;
+    root.addEventListener('pointerdown', function (e) {
+      if (e.button) return;
+      ignoreClick = false;
+      try { root.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      clearTimeout(heroPressTimer);
+      heroPressTimer = setTimeout(function () {
+        ignoreClick = true;
+        clicks = 0;
+        clearTimeout(heroClickTimer);
+        startHold();
+      }, 420);
+    });
+    function onRelease() {
+      clearTimeout(heroPressTimer);
+      if (heroHeld) { endHold(); ignoreClick = true; }
+    }
+    root.addEventListener('pointerup', function (e) {
+      onRelease();
+      if (ignoreClick) { ignoreClick = false; return; }
+      if (e.button) return;
+      clicks++;
+      if (clicks === 1) {
+        heroClickTimer = setTimeout(function () {
+          clicks = 0;
+          if (reduced()) { changeBubble(); return; }
+          playAct('ear');
+          changeBubble();
+        }, 280);
+      } else {
+        clearTimeout(heroClickTimer);
+        clicks = 0;
+        playAct('spin');
+      }
+    });
+    root.addEventListener('pointercancel', onRelease);
+    root.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    root.addEventListener('dblclick', function (e) { e.preventDefault(); });
+    scheduleIdle();
+  }
 
   function foxInfo() {
     const total = W().length, m = masteredCount(), age = C.foxAge(S.studyDays.length, m, S.fox.agePeak);
@@ -796,6 +906,7 @@
   let navSeq = 0;
   function go(v, arg) {
     if (!(v in views)) v = 'home';
+    clearHeroTimers();
     releaseIme();
     if (!BOOK || BOOK.id !== S.bookId) learnDict = null;
     document.querySelectorAll('#nav [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === TAB_OF[v]));
@@ -1394,7 +1505,7 @@ const SHARE_CARDS = [
     <div class="topline"><div><div class="hello">${hello()} 👋</div><div class="muted">${esc(BOOK.name)} · ${total} 词</div></div><div class="streak ${st ? 'on' : ''}" title="连续打卡"><span class="flame">🔥</span><b>${st}</b><small>天</small></div></div>
     <div class="grid2">
     <div class="card hero">
-      <div class="herofox" onclick="__go('pet')">${dogSVG(fi.st, S.fox.hunger, 'idle')}<div class="bubble">${greeting()}</div></div>
+      <div class="herofox">${heroPet(S.fox.hunger)}<div class="bubble">${greeting()}</div></div>
       <div class="ringwrap">${ring(pct, 150)}<div class="ringtxt"><b>${Math.round(pct * 100)}<small>%</small></b><span>今日进度</span></div></div>
       <div class="ringlegend"><div><i class="dot n"></i>新词 <b>${d.new}/${S.settings.dailyNew}</b></div><div><i class="dot r"></i>复习 <b>${d.review}/${d.review + due}</b></div></div>
       ${cta}
@@ -1414,6 +1525,7 @@ const SHARE_CARDS = [
     ${S.migratedFrom === 1 ? '<div class="note">已从 v1 自动迁移学习进度到 FSRS 记忆算法（原数据已备份）。</div>' : ''}
     ${calendarCard()}`;
     bindShare();
+    bindHeroPet();
     const addWord = $app.querySelector('#newword');
     if (addWord) addWord.onclick = () => go('capture');
   };

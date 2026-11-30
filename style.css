@@ -185,33 +185,65 @@ textarea{margin-top:12px;resize:vertical}
 .sumstats b{font-size:22px;color:var(--acc)}.sumstats span{font-size:12px;color:var(--mute)}
 .plist{display:grid;gap:10px}@media (min-width:760px){.plist{grid-template-columns:1fr 1fr}}.card.mini{padding:4px 8px;margin:0}
 .mine{padding:8px 0;border-bottom:1px solid var(--line)}
-/* dog — one locked PNG; idle is CSS only */
-.petdefs{position:absolute;width:0;height:0;overflow:hidden}
+/* dog — whole PNG; homepage hero actions are CSS class switches */
 .dogsvg{display:block;width:100%;height:auto;overflow:visible;background:transparent}
-.petpose{position:relative;aspect-ratio:1/1;background:transparent}
-.petpose .sway{position:absolute;inset:0}
-.petpose .base,.petpose .head,.petpose .face,.petpose .earl,.petpose .earr{position:absolute;inset:0}
-.petpose img{display:block;width:100%;height:100%;background:transparent}
-.petpose .base{-webkit-mask:url(#petbody);mask:url(#petbody)}
-.petpose .head{transform-origin:52% 65%}
-.petpose .face{-webkit-mask:url(#pethead);mask:url(#pethead)}
-.petpose .earl{clip-path:ellipse(11% 7.6% at 39.6% 19.4%);transform-origin:39.6% 26.6%}
-.petpose .earr{clip-path:ellipse(10.4% 7.4% at 64.3% 19.3%);transform-origin:64.3% 26.2%}
-.petpose .drop{position:absolute;left:52.4%;top:56%;width:4.8%;height:7.2%;margin:0;border-radius:46% 46% 52% 52%;background:#b7e4f6;box-shadow:0 0 0 1px rgba(255,255,255,.35);opacity:0;pointer-events:none}
-.petpose.idle .head,.petpose.idle .earl,.petpose.idle .earr,.petpose.idle .drop{animation-duration:9.6s;animation-timing-function:linear;animation-iteration-count:infinite;animation-fill-mode:both}
-.petpose.idle .head{animation-name:headsway}
-.petpose.idle .earl{animation-name:earwL}
-.petpose.idle .earr{animation-name:earwR}
-.petpose.idle .drop{animation-name:drip}
-.petpose.bounce{animation:bounce .7s ease 2}
-/* 9.6s loop: 0–2.6s head only, pause, 3.1–5.7s ears, pause, 6.2–8.8s one drool drop */
-@keyframes headsway{0%,27%,32%,100%{transform:rotate(0)}7%{transform:rotate(-7deg)}14%{transform:rotate(1.5deg)}21%{transform:rotate(7deg)}}
-@keyframes earwL{0%,32%,59%,100%{transform:rotate(0)}40%{transform:rotate(-16deg)}48%{transform:rotate(14deg)}55%{transform:rotate(-8deg)}}
-@keyframes earwR{0%,32%,59%,100%{transform:rotate(0)}40%{transform:rotate(16deg)}48%{transform:rotate(-14deg)}55%{transform:rotate(8deg)}}
-@keyframes drip{0%,65%,92%,100%{transform:translate(-50%,0) scale(.4);opacity:0}71%{opacity:1;transform:translate(-50%,0) scale(1.2)}84%{opacity:1;transform:translate(-50%,340%) scale(1)}92%{opacity:0;transform:translate(-50%,480%) scale(.4)}}
+.dogimg{display:block;transform-origin:50% 92%;background:transparent}
+.dogsvg.bounce,.dogimg.bounce{animation:bounce .7s ease 2}
 @keyframes bounce{30%{transform:translateY(-18px) scale(1.04,.96)}60%{transform:translateY(0) scale(1.06,.94)}}
 .dogsvg.sleep{animation:breath 3.5s ease-in-out infinite}
 @keyframes breath{0%,100%{transform:scale(1,1)}50%{transform:scale(1.015,1.03)}}
+.herofox{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.herofox .heropet{position:relative;width:120px;flex:none;display:flex;flex-direction:column;align-items:center}
+.herofox .dogstage{position:relative;width:120px;line-height:0}
+.herofox .dogimg.sit{width:100%;height:auto;animation:breath 3.5s ease-in-out infinite}
+.herofox .dogimg.lie{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;pointer-events:none}
+.herofox .dogshadow{width:58%;height:10px;margin-top:-8px;border-radius:50%;background:rgba(26,18,16,.2);pointer-events:none;transform-origin:50% 50%;flex:none}
+.herofox .stars{position:absolute;inset:0;pointer-events:none;z-index:2}
+.herofox .stars i{position:absolute;width:6px;height:6px;opacity:0;background:#F0BB51;clip-path:polygon(50% 0,61% 35%,100% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,0 35%,39% 35%)}
+.herofox .stars i:nth-child(1){left:22%;top:14%;--dx:-8px;--dy:-12px}
+.herofox .stars i:nth-child(2){left:48%;top:6%;--dx:0px;--dy:-14px}
+.herofox .stars i:nth-child(3){left:70%;top:12%;--dx:10px;--dy:-10px}
+.herofox .stars i:nth-child(4){left:30%;top:28%;--dx:-10px;--dy:-6px}
+.herofox .stars i:nth-child(5){left:64%;top:26%;--dx:8px;--dy:-8px}
+.heropet.act-ear .dogimg.sit{animation:actEar .55s ease-out both}
+.heropet.act-ear .dogshadow{animation:actEarShadow .55s ease-out both}
+.heropet.act-ear .stars i{animation:starBurst .55s ease-out both}
+.heropet.act-ear .stars i:nth-child(2){animation-delay:.04s}
+.heropet.act-ear .stars i:nth-child(3){animation-delay:.07s}
+.heropet.act-ear .stars i:nth-child(4){animation-delay:.02s}
+.heropet.act-ear .stars i:nth-child(5){animation-delay:.06s}
+@keyframes actEar{0%{transform:rotate(0) translateY(0)}35%{transform:rotate(-1.8deg) translateY(-2px)}70%{transform:rotate(1.2deg) translateY(0)}100%{transform:rotate(0) translateY(0)}}
+@keyframes actEarShadow{0%,100%{transform:scaleX(1)}35%,70%{transform:scaleX(.86)}}
+@keyframes starBurst{0%{opacity:0;transform:translate(0,0) scale(.4)}35%{opacity:1;transform:translate(calc(var(--dx)* .5),calc(var(--dy)* .5)) scale(1)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.5)}}
+.heropet.act-spin .dogimg.sit{animation:actSpin .9s ease both}
+.heropet.act-spin .dogshadow{animation:actSpinShadow .9s ease both}
+@keyframes actSpin{0%{transform:scaleX(1) translateY(-6px)}24.44%{transform:scaleX(-1) translateY(-6px)}48.89%{transform:scaleX(1) translateY(-6px)}73.33%{transform:scaleX(-1) translateY(-6px)}97.78%{transform:scaleX(1) translateY(-6px)}100%{transform:scaleX(1) translateY(0)}}
+@keyframes actSpinShadow{0%,100%{opacity:1}25%,75%{opacity:.65}}
+.heropet.act-lie .dogstage{animation:actLieMove 3s ease both}
+.heropet.act-lie .dogimg.sit{animation:actLieSit 3s ease both}
+.heropet.act-lie .dogimg.lie{animation:actLieFade 3s ease both,actLieBreath 4s ease-in-out .25s}
+.heropet.act-lie .dogshadow{animation:actLieShadow 3s ease both}
+@keyframes actLieMove{0%{transform:translateY(0) scaleY(1)}8.333%{transform:translateY(8px) scaleY(.96)}80%{transform:translateY(8px) scaleY(.96)}90%{transform:translateY(-4px) scaleY(1)}100%{transform:translateY(0) scaleY(1)}}
+@keyframes actLieSit{0%{opacity:1}8.333%,80%{opacity:0}100%{opacity:1}}
+@keyframes actLieFade{0%{opacity:0}8.333%,80%{opacity:1}100%{opacity:0}}
+@keyframes actLieBreath{0%,100%{transform:scale(1,1)}50%{transform:scale(1.015,1.03)}}
+@keyframes actLieShadow{0%{transform:scaleX(1)}8.333%,80%{transform:scaleX(1.15)}100%{transform:scaleX(1)}}
+.heropet.act-lie-hold .dogstage{animation:actLieDown .25s ease both}
+.heropet.act-lie-hold .dogimg.sit{animation:actLieSitDown .25s ease both}
+.heropet.act-lie-hold .dogimg.lie{animation:actLieFadeIn .25s ease both,actLieBreath 4s ease-in-out .25s infinite}
+.heropet.act-lie-hold .dogshadow{animation:actLieShadowDown .25s ease both}
+@keyframes actLieDown{0%{transform:translateY(0) scaleY(1)}100%{transform:translateY(8px) scaleY(.96)}}
+@keyframes actLieSitDown{0%{opacity:1}100%{opacity:0}}
+@keyframes actLieFadeIn{0%{opacity:0}100%{opacity:1}}
+@keyframes actLieShadowDown{0%{transform:scaleX(1)}100%{transform:scaleX(1.15)}}
+.heropet.act-lie-up .dogstage{animation:actLieUp .6s ease both}
+.heropet.act-lie-up .dogimg.sit{animation:actLieSitUp .6s ease both}
+.heropet.act-lie-up .dogimg.lie{animation:actLieFadeOut .6s ease both}
+.heropet.act-lie-up .dogshadow{animation:actLieShadowUp .6s ease both}
+@keyframes actLieUp{0%{transform:translateY(8px) scaleY(.96)}50%{transform:translateY(-4px) scaleY(1)}100%{transform:translateY(0) scaleY(1)}}
+@keyframes actLieSitUp{0%{opacity:0}100%{opacity:1}}
+@keyframes actLieFadeOut{0%{opacity:1}100%{opacity:0}}
+@keyframes actLieShadowUp{0%{transform:scaleX(1.15)}100%{transform:scaleX(1)}}
 .petcard{text-align:center;background:linear-gradient(180deg,var(--accs),var(--card) 60%)}
 .pethead{display:flex;justify-content:space-between;align-items:flex-start;text-align:left}
 .lv{background:var(--color-accent);color:var(--color-ink);font-weight:800;border-radius:12px;padding:6px 12px}
@@ -262,7 +294,7 @@ textarea{margin-top:12px;resize:vertical}
   body.kb-open .toast{bottom:calc(var(--ime-bottom) + var(--dock-h, 0px) + 12px)}
 }
 @media (max-width:380px){.word{font-size:34px}.stats{grid-template-columns:repeat(2,1fr)}}
-@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.dogsvg.sleep,.heropet .dogimg.sit{animation:breath 3.5s ease-in-out infinite!important}}
 @media (min-width:760px){.hero{display:flex;flex-direction:column;justify-content:space-between}}
 @media (min-width:900px){body[data-view=pet] #app>*{max-width:720px}}
 .bookitem .row{margin-top:8px}
