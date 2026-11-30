@@ -36,7 +36,7 @@
   // ---------- 存储 ----------
   function defaultState() {
     return { v: 2, bookId: INDEX[0] && INDEX[0].id, settings: { dailyNew: 20, autoPlay: true }, books: {}, customBooks: [], days: {}, studyDays: [],
-      fox: { food: 0, xp: 0, hunger: 80, lastCheck: today(), fed: 0, name: '小狗' } };
+      fox: { food: 0, xp: 0, hunger: 80, lastCheck: today(), fed: 0, name: '小狗' }, noticeSeen: '' };
   }
   function normalize(s) {
     const d = defaultState(); const o = Object.assign(d, s);
@@ -1872,12 +1872,89 @@ const SHARE_CARDS = [
     const studying = (view === 'learn' || view === 'review' || view === 'practice' || view === 'sentence' || view === 'capture') && document.querySelector('#inp, textarea#s, #nw');
     if (studying) return { deferred: true };
     const hunger = S.fox ? { hunger: S.fox.hunger, lastCheck: S.fox.lastCheck } : null;
+    const seen = typeof S.noticeSeen === 'string' ? S.noticeSeen : '';
     S = normalize(next);
     if (hunger && S.fox) { S.fox.hunger = hunger.hunger; S.fox.lastCheck = hunger.lastCheck; }
+    if (seen && !S.noticeSeen) S.noticeSeen = seen;
     localStorage.setItem(KEY, JSON.stringify(S));
     if (view && views[view] && view !== 'learn' && view !== 'review' && view !== 'practice' && view !== 'sentence' && view !== 'capture' && view !== 'settings') views[view]();
     return { applied: true };
   };
+  let noticeTimer = 0;
+  function closeNotice(mask) {
+    const n = window.DV_NOTICE;
+    if (n && n.version) { S.noticeSeen = String(n.version); save(); }
+    if (mask && mask.parentNode) mask.parentNode.removeChild(mask);
+  }
+  function renderNotice() {
+    const n = window.DV_NOTICE;
+    if (!n || S.noticeSeen === n.version) return;
+    if (document.body.dataset.view !== 'home') return;
+    if (document.getElementById('dv-notice')) return;
+    const mask = document.createElement('div');
+    mask.id = 'dv-notice';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(26,18,16,.45);display:flex;align-items:center;justify-content:center;z-index:60';
+    const card = document.createElement('div');
+    card.style.cssText = 'width:312px;background:#FFFCF7;border-radius:22px;padding:20px 20px 16px;box-shadow:0 18px 48px rgba(26,18,16,.28)';
+    const tag = document.createElement('span');
+    tag.style.cssText = 'display:inline-block;font-size:10.5px;letter-spacing:.14em;color:#8C5C3C;background:#F3E6D8;border-radius:7px;padding:3px 8px;font-weight:600';
+    tag.textContent = n.tag || '';
+    const title = document.createElement('div');
+    title.style.cssText = 'font-size:19px;line-height:1.3;margin:9px 0 10px;font-weight:700;color:#1A1210';
+    title.textContent = n.title || '';
+    card.appendChild(tag);
+    card.appendChild(title);
+    const mail = String(n.mail || '');
+    (n.body || []).forEach(function (para) {
+      const p = document.createElement('p');
+      p.style.cssText = 'font-size:13px;line-height:1.6;color:#4B423E;margin:0 0 6px';
+      let html = esc(para);
+      if (para.indexOf('V5.0') !== -1) html = html.replace(/V5\.0/g, '<b>V5.0</b>');
+      if (mail && para.indexOf(mail) !== -1) {
+        const safe = esc(mail);
+        html = html.replace(safe, '<a href="mailto:' + safe + '" style="color:#A27650;text-decoration:none;border-bottom:1px solid #A27650">' + safe + '</a>');
+      }
+      p.innerHTML = html;
+      card.appendChild(p);
+    });
+    const sign = document.createElement('div');
+    sign.style.cssText = 'text-align:right;font-size:12px;color:#7A6E66;line-height:1.55;margin:8px 0 0';
+    (n.sign || []).forEach(function (line) {
+      const d = document.createElement('div');
+      d.textContent = line;
+      sign.appendChild(d);
+    });
+    const time = document.createElement('span');
+    time.style.cssText = 'display:inline-block;margin-top:3px;color:#9A8F87;font-size:11px';
+    time.textContent = n.time || '';
+    sign.appendChild(time);
+    card.appendChild(sign);
+    const hr = document.createElement('div');
+    hr.style.cssText = 'height:1px;background:#E8E0D6;margin:12px 0';
+    card.appendChild(hr);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '知道了';
+    btn.style.cssText = 'width:100%;height:46px;border-radius:16px;background:#F0BB51;color:#1A1210;font-size:15.5px;font-weight:700;letter-spacing:.06em;border:0;padding:0;font-family:inherit';
+    btn.onclick = function (e) { e.stopPropagation(); closeNotice(mask); };
+    card.appendChild(btn);
+    card.onclick = function (e) { e.stopPropagation(); };
+    mask.onclick = function () { closeNotice(mask); };
+    mask.appendChild(card);
+    document.body.appendChild(mask);
+  }
+  function scheduleNotice() {
+    clearTimeout(noticeTimer);
+    const n = window.DV_NOTICE;
+    if (!n || S.noticeSeen === n.version) return;
+    noticeTimer = setTimeout(function () {
+      if (document.body.dataset.view !== 'home') return;
+      renderNotice();
+    }, 300);
+  }
+  const _home = views.home;
+  views.home = function () { _home(); scheduleNotice(); };
+
   bindIme();
   window.__ready = go((location.hash || '#home').slice(1).split('?')[0] in views ? location.hash.slice(1) : 'home');
   if (window.DogverbAppSync && typeof window.DogverbAppSync.boot === 'function') {

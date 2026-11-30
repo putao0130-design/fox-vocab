@@ -246,12 +246,22 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v43'"));
-assert.ok(sw.includes('Official Pages is at v=43 / dog-verb-shell-v43'));
-assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=32') && indexHtml.includes('app.js?v=41') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=41') && indexHtml.includes('client-adapter.js?v=41'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v44'"));
+assert.ok(sw.includes('Official Pages is at v=44 / dog-verb-shell-v44'));
+assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=32') && indexHtml.includes('app.js?v=42') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=41') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
 assert.ok(indexHtml.includes('data/books-index.js?v=43') && sw.includes('./data/books-index.js?v=43'));
+assert.ok(indexHtml.includes('data/notice.js?v=44') && sw.includes('./data/notice.js?v=44'));
+assert.ok(indexHtml.indexOf('data/notice.js?v=44') < indexHtml.indexOf('app.js?v=42'));
+global.window = global.window || {};
+require('../data/notice.js');
+assert.strictEqual(window.DV_NOTICE.version, '5.0');
+assert.strictEqual(window.DV_NOTICE.body[0], '尊敬的内测用户，');
+assert.strictEqual(window.DV_NOTICE.body[1], '您好。');
+assert.strictEqual(window.DV_NOTICE.body.length, 7);
+assert.strictEqual(window.DV_NOTICE.time, '2026 年 11 月 30 日　10:27');
+
 assert.ok(!indexHtml.includes('?v=29') && !sw.includes('?v=29') && !sw.includes('shell-v29'));
 assert.ok(!indexHtml.includes('?v=28') && !sw.includes('?v=28') && !sw.includes('shell-v28'));
 assert.ok(!indexHtml.includes('?v=27') && !sw.includes('?v=27') && !sw.includes('shell-v27'));
