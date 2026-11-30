@@ -398,7 +398,7 @@
   const HERO_ACTS = ['ear', 'spin', 'lie'];
   const HERO_ACT_MS = { ear: 550, spin: 900, lie: 3000 };
   let heroIdleTimer = 0, heroActTimer = 0, heroClickTimer = 0, heroPressTimer = 0;
-  let heroLastAct = '', heroBusy = false, heroHeld = false, heroBubbleN = 0;
+  let heroLastAct = '', heroBusy = false, heroHeld = false;
   function clearHeroTimers() {
     clearTimeout(heroIdleTimer); heroIdleTimer = 0;
     clearTimeout(heroActTimer); heroActTimer = 0;
@@ -410,16 +410,28 @@
     const mood = sad ? 'sad' : hungry ? 'hungry' : 'happy';
     return `<div class="heropet" id="heropet"><div class="dogstage"><img class="dogimg sit ${mood}" src="${PET_SRC[1]}" alt="小狗${STAGE_NAMES[1]}" width="512" height="512" decoding="async"><img class="dogimg lie" src="${LIE_SRC}" alt="" width="512" height="512" decoding="async" aria-hidden="true"><span class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div><div class="dogshadow" aria-hidden="true"></div></div>`;
   }
-  function heroBubbleList() {
-    const g = greeting();
-    const extra = ['今天的目标完成啦！你真的超棒 ✨', '打卡成功！明天也要来看我哦 🧡', '学习好认真，我都长大了一点点！'];
-    const out = [g];
-    extra.forEach(s => { if (g.indexOf(s) < 0) out.push(s); });
-    return out;
+  const PETTING_LINES = ['摸头要摸三下才灵', '今天也一起背单词吧', '耳朵痒痒的', '该吃饭啦', '困了…'];
+  let heroLastBubble = '', heroPointerDown = false, heroClickLockUntil = 0, heroAwaitingSecond = false, heroPendingSingle = false;
+  function heroBubblePool() {
+    const d = dayStat(), due = dueList().length, left = newLeftToday();
+    const pool = [
+      '好饿呀…背几个单词给我换点狗粮吧 🥺',
+      '今天的目标完成啦！你真的超棒 ✨',
+      '打卡成功！明天也要来看我哦 🧡',
+      '学习好认真，我都长大了一点点！',
+      '肚子咕咕叫了…今天一起学习好吗？',
+      '还有 ' + due + ' 个词在等你复习，趁热打铁！',
+      '已经学了 ' + d.new + ' 个新词，再坚持 ' + left + ' 个就完成啦！',
+      '今天学 ' + left + ' 个新词，我们一起长大吧！'
+    ].concat(PETTING_LINES);
+    const g = String(greeting()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (g && pool.indexOf(g) < 0) pool.unshift(g);
+    return pool.filter((s, i, a) => a.indexOf(s) === i);
   }
   function bindHeroPet() {
     clearHeroTimers();
     heroBusy = false; heroHeld = false;
+    heroPointerDown = false; heroAwaitingSecond = false; heroPendingSingle = false;
     const root = $app.querySelector('.herofox');
     const pet = $app.querySelector('#heropet');
     const bubble = root && root.querySelector('.bubble');
@@ -451,13 +463,35 @@
       }, HERO_ACT_MS[name]);
     }
     function changeBubble() {
-      if (!bubble) return;
-      const list = heroBubbleList();
-      heroBubbleN = (heroBubbleN + 1) % list.length;
-      bubble.innerHTML = list[heroBubbleN];
+      if (!bubble || !bubble.isConnected) return;
+      const pool = heroBubblePool();
+      const prev = heroLastBubble || (bubble.textContent || '').replace(/\s+/g, ' ').trim();
+      let choices = pool.filter(s => s !== prev);
+      if (!choices.length) choices = pool;
+      const next = choices[Math.floor(Math.random() * choices.length)];
+      heroLastBubble = next;
+      bubble.textContent = next;
+    }
+    function fireSingle() {
+      heroAwaitingSecond = false;
+      heroPendingSingle = false;
+      heroClickLockUntil = Date.now() + 300;
+      changeBubble();
+      if (!reduced()) playAct('ear');
+    }
+    function fireSpin() {
+      heroAwaitingSecond = false;
+      heroPendingSingle = false;
+      clearTimeout(heroClickTimer); heroClickTimer = 0;
+      clearTimeout(heroPressTimer); heroPressTimer = 0;
+      if (pet.classList.contains('act-ear')) stripActs();
+      if (!reduced()) playAct('spin');
     }
     function startHold() {
       if (reduced()) return;
+      heroAwaitingSecond = false;
+      heroPendingSingle = false;
+      clearTimeout(heroClickTimer); heroClickTimer = 0;
       clearTimeout(heroActTimer);
       stripActs();
       heroBusy = true;
@@ -477,41 +511,42 @@
         scheduleIdle();
       }, 600);
     }
-    let clicks = 0, ignoreClick = false;
     root.addEventListener('pointerdown', function (e) {
       if (e.button) return;
-      ignoreClick = false;
+      const now = Date.now();
+      if (heroHeld) return;
+      if (heroAwaitingSecond) {
+        fireSpin();
+        return;
+      }
+      if (now < heroClickLockUntil) return;
+      heroPointerDown = true;
+      heroPendingSingle = false;
+      heroAwaitingSecond = true;
       try { root.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      clearTimeout(heroClickTimer);
       clearTimeout(heroPressTimer);
+      heroClickTimer = setTimeout(function () {
+        heroClickTimer = 0;
+        if (heroHeld || !heroAwaitingSecond) return;
+        heroAwaitingSecond = false;
+        if (heroPointerDown) heroPendingSingle = true;
+        else fireSingle();
+      }, 200);
       heroPressTimer = setTimeout(function () {
-        ignoreClick = true;
-        clicks = 0;
-        clearTimeout(heroClickTimer);
+        heroPressTimer = 0;
+        if (!heroPointerDown || heroHeld) return;
+        if (reduced()) { heroPendingSingle = false; heroAwaitingSecond = false; return; }
         startHold();
-      }, 420);
+      }, 600);
     });
     function onRelease() {
-      clearTimeout(heroPressTimer);
-      if (heroHeld) { endHold(); ignoreClick = true; }
+      heroPointerDown = false;
+      clearTimeout(heroPressTimer); heroPressTimer = 0;
+      if (heroHeld) { endHold(); return; }
+      if (heroPendingSingle) fireSingle();
     }
-    root.addEventListener('pointerup', function (e) {
-      onRelease();
-      if (ignoreClick) { ignoreClick = false; return; }
-      if (e.button) return;
-      clicks++;
-      if (clicks === 1) {
-        heroClickTimer = setTimeout(function () {
-          clicks = 0;
-          if (reduced()) { changeBubble(); return; }
-          playAct('ear');
-          changeBubble();
-        }, 280);
-      } else {
-        clearTimeout(heroClickTimer);
-        clicks = 0;
-        playAct('spin');
-      }
-    });
+    root.addEventListener('pointerup', onRelease);
     root.addEventListener('pointercancel', onRelease);
     root.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     root.addEventListener('dblclick', function (e) { e.preventDefault(); });
