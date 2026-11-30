@@ -138,6 +138,80 @@ def build_ordered(words):
         if e['meaning'] and e['pos']: out.append(e)
     return out
 
+
+def clip_meaning(s, limit=120):
+    """过长释义按标点截到 limit 字以内；不超过则原样返回。不改 clean() 本身。"""
+    if not s or len(s) <= limit:
+        return s
+    cut = s[:limit]
+    marks = '；;。！？，、,.!?'
+    pos = max((cut.rfind(m) for m in marks), default=-1)
+    if pos >= 1:
+        return cut[:pos].rstrip('；;，,、 ')
+    return cut.rstrip()
+
+def load_ecdict(ecd_path):
+    """只载入 ECDICT，不改写已有词书、不依赖托福/考研词表。"""
+    table = {}
+    with open(ecd_path, encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            w = r['word']
+            if not re.fullmatch(r'[a-z][a-z-]*', w):
+                continue
+            if w not in table or r['translation']:
+                table[w] = r
+    return table
+
+def build_word_list(words, table):
+    """按词表顺序去重。ECDICT 查不到、或没有词性/释义的，跳过且不编造。"""
+    out, skipped, seen = [], [], set()
+    for raw in words:
+        w = str(raw).strip().lower()
+        if not w or w in seen:
+            continue
+        seen.add(w)
+        r = table.get(w)
+        if not r or not has_pos(r.get('translation') or ''):
+            skipped.append(w)
+            continue
+        e = entry(w, r)
+        if not (e['meaning'] and e['pos']):
+            skipped.append(w)
+            continue
+        e['meaning'] = clip_meaning(e['meaning'], 120)
+        e['examples'] = []
+        out.append(e)
+    return out, skipped
+
+def append_book(bid, name, desc, words, source, index_path=None):
+    """只写一本新书，并在 VOCAB_BOOK_INDEX 末尾追加；不改已有条目的 id/名称/count。"""
+    if any(c.isspace() or c in '/\\' for c in bid) or bid in ('.', '..'):
+        raise SystemExit('illegal book id')
+    fn = 'data/book-' + bid + '.js'
+    out_path = os.path.join(ROOT, fn)
+    payload = {'id': bid, 'name': name, 'description': desc, 'words': words}
+    with open(out_path, 'w', encoding='utf-8') as f:
+        f.write('// 自动生成：tools/build-books.py。来源 ' + source + '\n')
+        f.write('window.__registerBook(' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ');\n')
+    idx_path = index_path or os.path.join(ROOT, 'data/books-index.js')
+    text = open(idx_path, encoding='utf-8').read()
+    marker = 'window.VOCAB_BOOK_INDEX = '
+    start = text.find(marker)
+    if start < 0:
+        raise SystemExit('books-index 缺少 VOCAB_BOOK_INDEX')
+    payload_txt = text[start + len(marker):].strip()
+    if payload_txt.endswith(';'):
+        payload_txt = payload_txt[:-1].rstrip()
+    index = json.loads(payload_txt)
+    existing_ids = [b.get('id') for b in index]
+    if bid in existing_ids:
+        raise SystemExit('book id already in index: ' + bid)
+    # do not alter existing rows
+    index.append({'id': bid, 'name': name, 'description': desc, 'count': len(words), 'file': fn})
+    with open(idx_path, 'w', encoding='utf-8') as f:
+        f.write('// 自动生成：词书目录（词书文件按需加载）\nwindow.VOCAB_BOOK_INDEX = ' + json.dumps(index, ensure_ascii=False, indent=1) + ';\n')
+    return index
+
 def load(ecd_path, toefl_path):
     global ecd, kb, kb_set, orig
     ecd = {}
@@ -217,6 +291,19 @@ def generate(ecd_path, toefl_path, kaoyan_path):
     return index
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4:
-        sys.exit('usage: python3 tools/build-books.py ecdict.csv toefl.json kaoyan.json')
-    generate(sys.argv[1], sys.argv[2], sys.argv[3])
+    if len(sys.argv) >= 2 and sys.argv[1] == '--append-word-list':
+        # python3 tools/build-books.py --append-word-list ecdict.csv words.txt id name description
+        if len(sys.argv) != 7:
+            sys.exit('usage: python3 tools/build-books.py --append-word-list ecdict.csv words.txt id name description')
+        ecd_path, list_path, bid, name, desc = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+        table = load_ecdict(ecd_path)
+        raw = open(list_path, encoding='utf-8-sig').read().splitlines()
+        words, skipped = build_word_list(raw, table)
+        append_book(bid, name, desc, words, 'ECDICT(MIT)')
+        print('词数=' + str(len(words)))
+        print('缺词=' + str(len(skipped)))
+        print('缺词前10=' + ','.join(skipped[:10]))
+    elif len(sys.argv) == 4:
+        generate(sys.argv[1], sys.argv[2], sys.argv[3])
+    else:
+        sys.exit('usage: python3 tools/build-books.py ecdict.csv toefl.json kaoyan.json\n       python3 tools/build-books.py --append-word-list ecdict.csv words.txt id name description')

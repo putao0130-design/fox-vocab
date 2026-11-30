@@ -34,5 +34,12 @@ window.VOCAB_BOOK_INDEX = [
   "description": "人体基础、恐龙专项、家畜、比较解剖、家禽、扬子鳄，共 888 词。英式拼写与音标。",
   "count": 888,
   "file": "data/book-anatomy.js"
+ },
+ {
+  "id": "wp-452",
+  "name": "WorldPower",
+  "description": "词根词缀同源词表，释义来自 ECDICT。",
+  "count": 434,
+  "file": "data/book-wp-452.js"
  }
 ];
