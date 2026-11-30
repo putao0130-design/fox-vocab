@@ -192,11 +192,13 @@ for (const w of orig) {
 }
 assert.strictEqual(core.words.length, 2209, 'core count unchanged');
 assert.strictEqual(books['ielts-toefl-full'].words.length, 12883, 'full count unchanged');
-assert.deepStrictEqual(window.VOCAB_BOOK_INDEX.map(b => b.id), ['ielts-toefl-core', 'ielts-toefl-full', 'ielts', 'kaoyan', 'anatomy']);
-assert.deepStrictEqual(window.VOCAB_BOOK_INDEX.map(b => b.name), ['雅思托福核心词', '雅思托福全部词', '雅思专项', '考研英语', '解剖学基础词汇']);
+assert.deepStrictEqual(window.VOCAB_BOOK_INDEX.map(b => b.id), ['ielts-toefl-core', 'ielts-toefl-full', 'ielts', 'kaoyan', 'anatomy', 'wp-452']);
+assert.deepStrictEqual(window.VOCAB_BOOK_INDEX.map(b => b.name), ['雅思托福核心词', '雅思托福全部词', '雅思专项', '考研英语', '解剖学基础词汇', 'WorldPower']);
 const ielts = books.ielts, kaoyan = books.kaoyan;
 assert.strictEqual(ielts.words.length, 4958);
 assert.strictEqual(kaoyan.words.length, 5005);
+assert.strictEqual(books['wp-452'].words.length, 434);
+assert.strictEqual(window.VOCAB_BOOK_INDEX.find(x => x.id === 'wp-452').count, 434);
 const origBy = {}; for (const o of orig) origBy[o.word] = o;
 const lead = [];
 for (const w of ielts.words) { if (!origBy[w.word]) break; lead.push(w); }
@@ -244,12 +246,12 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v41'"));
-assert.ok(sw.includes('Official Pages is at v=41 / dog-verb-shell-v41'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v42'"));
+assert.ok(sw.includes('Official Pages is at v=42 / dog-verb-shell-v42'));
 assert.ok(indexHtml.includes('style.css?v=32') && indexHtml.includes('core.js?v=32') && indexHtml.includes('app.js?v=41') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=41') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
-assert.ok(indexHtml.includes('data/books-index.js?v=31') && sw.includes('./data/books-index.js?v=31'));
+assert.ok(indexHtml.includes('data/books-index.js?v=42') && sw.includes('./data/books-index.js?v=42'));
 assert.ok(!indexHtml.includes('?v=29') && !sw.includes('?v=29') && !sw.includes('shell-v29'));
 assert.ok(!indexHtml.includes('?v=28') && !sw.includes('?v=28') && !sw.includes('shell-v28'));
 assert.ok(!indexHtml.includes('?v=27') && !sw.includes('?v=27') && !sw.includes('shell-v27'));
