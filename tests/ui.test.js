@@ -1,8 +1,12 @@
 // 无头 UI 测试（jsdom）：用法 NODE_PATH=<含 jsdom 的 node_modules> node tests/ui.test.js
 const { JSDOM } = require('jsdom'); const fs = require('fs'); const path = require('path'); const assert = require('assert');
 const dir = path.join(__dirname, '..'); let store = {}; let offset = 0; let loads = []; let audios = [];
+let lastBootWindow = null;
 const read = f => fs.readFileSync(path.join(dir, f), 'utf8');
 async function boot(setup) {
+  if (lastBootWindow && typeof lastBootWindow.__stopSpeech === 'function') {
+    try { lastBootWindow.__stopSpeech(); } catch (e) { /* ignore */ }
+  }
   const html = read('index.html').replace(/<script src=.*<\/script>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
   const w = dom.window; const real = w.Date.now; w.Date.now = () => real() + offset;
@@ -13,11 +17,22 @@ async function boot(setup) {
   }
   Object.defineProperty(w, 'localStorage', { value: { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = String(v), removeItem: k => delete store[k] } });
   w.alert = () => {}; w.confirm = () => true; w.scrollTo = () => {}; w.prompt = () => null;
-  w.Audio = function (src) { audios.push(src); this.src = src; this.play = () => Promise.resolve(); this.pause = () => {}; };
+  w.Audio = function (src) {
+    audios.push(src);
+    this.src = src;
+    this._paused = false;
+    this.play = () => {
+      this._paused = false;
+      const self = this;
+      Promise.resolve().then(() => { if (!self._paused && typeof self.onended === 'function') self.onended(); });
+      return Promise.resolve();
+    };
+    this.pause = () => { this._paused = true; };
+  };
   w.__bookLoader = file => { loads.push(file); w.eval(read(file.split('?')[0])); return Promise.resolve(); };
   if (setup) setup(w);
   for (const f of ['vendor/ts-fsrs.umd.js', 'data/books-index.js', 'data/example-zh.js', 'data/t2s.js', 'data/senses.js', 'data/core.js', 'core.js', 'dict-lookup.js', 'app.js']) w.eval(read(f));
-  await w.__ready; return w;
+  await w.__ready; lastBootWindow = w; return w;
 }
 const q = (w, s) => w.document.querySelector(s), txt = w => w.document.getElementById('app').textContent;
 function answer(w) {
@@ -1203,6 +1218,103 @@ function passFollow(w) {
   assert.strictEqual(q(w, '#reveal .core-sense.is-key .core-gloss').textContent, '问题；议题');
   assert.strictEqual(q(w, '#reveal .core-key').textContent, '考试重点');
   assert.strictEqual(w.document.querySelectorAll('#reveal .is-key').length, 1);
+
+
+  // ---- Bug 3/4：首次见面连播三遍；静音题停掉余音；静音题自己不自动播 ----
+  if (w && typeof w.__stopSpeech === 'function') w.__stopSpeech();
+  store = {}; loads = []; audios = [];
+  w = await boot();
+  w.__go('learn');
+  assert.strictEqual(q(w, '[data-follow]').dataset.follow, 'analyse');
+  assert.strictEqual(audios.length, 0, '跟写 does not autoplay');
+  typeFollow(w, 'a');
+  assert.strictEqual(audios.length, 0, 'typing on 跟写 does not autoplay');
+  passFollow(w);
+  assert.ok(q(w, '#qc') && q(w, '#qc').dataset.word === 'analyse', '学新词 card');
+  if (lastBootWindow && lastBootWindow !== w && lastBootWindow.__stopSpeech) lastBootWindow.__stopSpeech();
+  audios = [];
+  await new Promise(r => setTimeout(r, 220));
+  const triple = audios.filter(u => u === 'https://dict.youdao.com/dictvoice?audio=analyse&type=1');
+  assert.strictEqual(audios.length, triple.length, 'no stray words during first-seen triple: ' + audios.join(','));
+  assert.strictEqual(triple.length, 3, 'first-seen 学新词 plays three times, got ' + triple.length + ' ' + audios.join(','));
+  // Leaving the card cancels leftover repeats: schedule 3, jump away before delay fires.
+  if (w && typeof w.__stopSpeech === 'function') w.__stopSpeech();
+  store = {}; loads = []; audios = [];
+  w = await boot();
+  w.__go('learn');
+  passFollow(w);
+  audios = [];
+  w.__go('home');
+  await new Promise(r => setTimeout(r, 250));
+  assert.strictEqual(audios.length, 0, 'leaving 学新词 cancels pending first-seen plays');
+
+  // Silent practice types do not autoplay the current word.
+  if (w && typeof w.__stopSpeech === 'function') w.__stopSpeech();
+  store = {}; loads = []; audios = [];
+  w = await boot();
+  // Seed one learned due card so practice has content.
+  {
+    const st = w.__state();
+    const past = w.Date.now() - 60 * 1000;
+    st.books['ielts-toefl-core'] = { cards: {
+      analyse: { due: past, stability: 2, difficulty: 5, elapsed_days: 1, scheduled_days: 1, learning_steps: 0, reps: 2, lapses: 0, state: 2, last_review: past - 86400000, learnedAt: past - 86400000, mastered: false, masteredAt: null }
+    }, sentences: {} };
+    st.settings.autoPlay = true;
+  }
+  for (const m of ['pos', 'clozeType', 'meaningType', 'clozeChoice', 'm2w']) {
+    audios = [];
+    w.__go('practice');
+    q(w, `[data-m="${m}"]`).click();
+    await new Promise(r => setTimeout(r, 250));
+    assert.strictEqual(audios.length, 0, m + ' must not autoplay, got ' + audios.join(','));
+  }
+  // 看词选意 still autoplays once when autoPlay is on (unchanged design).
+  audios = [];
+  w.__go('practice');
+  q(w, '[data-m="w2m"]').click();
+  await new Promise(r => setTimeout(r, 250));
+  assert.ok(audios.length >= 1, '看词选意 still autoplays');
+  assert.ok(audios.every(u => /dictvoice\?audio=analyse&type=1$/.test(u)), audios.join(','));
+
+  // Leftover: after 看词选意 starts audio, switching to a silent type must pause and not keep chaining.
+  audios = [];
+  let pauseCount = 0;
+  const PrevAudio = w.Audio;
+  w.Audio = function (src) {
+    audios.push(src);
+    this.src = src;
+    this._paused = false;
+    this.play = () => {
+      this._paused = false;
+      const self = this;
+      // Do NOT auto-fire onended here — simulate still-playing leftover audio.
+      return Promise.resolve();
+    };
+    this.pause = () => { this._paused = true; pauseCount++; };
+  };
+  w.__go('practice');
+  q(w, '[data-m="w2m"]').click();
+  await new Promise(r => setTimeout(r, 250));
+  assert.ok(audios.length >= 1, 'w2m started');
+  const afterW2m = audios.length;
+  const pausesBefore = pauseCount;
+  w.__go('practice');
+  q(w, '[data-m="meaningType"]').click();
+  await new Promise(r => setTimeout(r, 50));
+  assert.ok(pauseCount > pausesBefore, 'entering silent type pauses leftover Audio');
+  assert.strictEqual(audios.length, afterW2m, 'silent type does not start a new Youdao request');
+  w.Audio = PrevAudio;
+
+  // Apostrophe headword: data-speak path still works via delegation.
+  audios = [];
+  w.__speak("o'clock");
+  assert.strictEqual(w.__lastSpoken.url, 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent("o'clock") + '&type=1');
+  // Render a say button and click it (escapes apostrophe in attribute, getAttribute decodes).
+  w.document.getElementById('app').innerHTML = `<button type="button" class="say" data-speak="o&#39;clock" title="英音发音">🔊</button>`;
+  // Re-bind is via $app listener already on the live app root from boot — clicking the button inside #app.
+  audios = [];
+  w.document.querySelector('[data-speak]').click();
+  assert.ok(audios.some(u => u === 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent("o'clock") + '&type=1'), audios.join(','));
 
   console.log('UI tests passed');
   process.exit(0);

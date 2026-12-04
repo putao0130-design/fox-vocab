@@ -180,23 +180,81 @@ function applyDaysPatch(book) {
 
   // ---------- 英音发音：有道 type=1，失败时用 en-GB 语音合成 ----------
   let lastAudio = null;
+  const speakTimers = [];
+  function clearSpeakTimers() {
+    while (speakTimers.length) clearTimeout(speakTimers.pop());
+  }
+  function queueSpeak(fn, ms) {
+    const id = setTimeout(() => {
+      const i = speakTimers.indexOf(id);
+      if (i >= 0) speakTimers.splice(i, 1);
+      fn();
+    }, ms);
+    speakTimers.push(id);
+    return id;
+  }
+  function stopSpeech() {
+    clearSpeakTimers();
+    if (lastAudio) {
+      try { lastAudio.onended = null; lastAudio.onerror = null; lastAudio.pause(); } catch (e) { /* ignore */ }
+      lastAudio = null;
+    }
+    if ('speechSynthesis' in window) {
+      try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    }
+  }
   function tts(word) {
     if (!('speechSynthesis' in window)) return false;
     try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(word); u.lang = 'en-GB'; const v = C.pickVoice(speechSynthesis.getVoices()); if (v) u.voice = v; u.rate = 0.9; speechSynthesis.speak(u); return true; } catch (e) { return false; }
   }
-  function speak(word) {
+  // then：本遍结束后的回调（用于首次见面连播）。pause 换片前清掉 onerror，避免 AbortError 误走 TTS。
+  function speak(word, then) {
     window.__lastSpoken = { word, url: C.audioUrl(word) };
     try {
-      if (lastAudio) lastAudio.pause();
+      if (lastAudio) {
+        try { lastAudio.onended = null; lastAudio.onerror = null; lastAudio.pause(); } catch (e) { /* ignore */ }
+      }
       const a = new Audio(C.audioUrl(word)); lastAudio = a; let fell = false;
-      const fb = () => { if (!fell) { fell = true; tts(word); } };
-      a.onerror = fb; const p = a.play(); if (p && p.catch) p.catch(fb);
+      const done = () => { if (typeof then === 'function' && lastAudio === a) then(); };
+      const fb = () => {
+        if (fell) return;
+        fell = true;
+        const ok = tts(word);
+        if (typeof then === 'function') queueSpeak(then, ok ? 1100 : 0);
+      };
+      a.onerror = fb;
+      a.onended = done;
+      const p = a.play();
+      if (p && p.catch) p.catch(err => {
+        if (err && err.name === 'AbortError') return;
+        fb();
+      });
       return true;
-    } catch (e) { return tts(word); }
+    } catch (e) {
+      const ok = tts(word);
+      if (typeof then === 'function') queueSpeak(then, ok ? 1100 : 0);
+      return ok;
+    }
+  }
+  function speakTimes(word, times) {
+    let left = Math.max(1, times | 0);
+    const one = () => {
+      left--;
+      speak(word, left > 0 ? one : null);
+    };
+    one();
   }
   window.__speak = speak;
-  const auto = w => { if (S.settings.autoPlay) setTimeout(() => speak(w), 150); };
-  const sayBtn = w => `<button class="say" onclick="event.stopPropagation();__speak('${esc(w)}')" title="英音发音" aria-label="英音发音">🔊</button>`;
+  window.__stopSpeech = stopSpeech;
+  // times：学新词首次见面连播遍数。默认 1，保持看词选意等原有一次自动播。
+  const auto = (w, times) => {
+    if (!S.settings.autoPlay) return;
+    stopSpeech();
+    const n = times == null ? 1 : Math.max(1, times | 0);
+    queueSpeak(() => speakTimes(w, n), 150);
+  };
+  // data-speak：避免词头含撇号时 inline onclick 把 JS 字符串截断。
+  const sayBtn = w => `<button type="button" class="say" data-speak="${esc(w)}" title="英音发音" aria-label="英音发音">🔊</button>`;
 
   // 学习经验加分：新学 +XP_NEW，到期复习答对 +XP_REVIEW，掌握再加 XP_MASTER，每日首次学习 +XP_DAILY
   function awardStudyXp(kind) {
@@ -619,7 +677,7 @@ function applyDaysPatch(book) {
       case 'pos': { const o = C.shuffle([w].concat(others(3, x => x.pos !== w.pos))); return { title: '看词性选词', prompt: `<div class="hint">请选出词性为 <b class="tag">${esc(w.pos)}</b> 且意为下列含义的词</div><div class="meaning-big">${esc(w.meaning)}</div><div class="hint">其余选项都是其他词性的词</div>`, options: o.map(x => ({ label: x.word, ok: x === w, reveal: x.word + '  ' + x.pos + ' ' + x.meaning })) }; }
       case 'clozeChoice': { const cz = C.makeCloze(ex, w.word); const zhRaw = zhRawFor(ex, w.word); const o = C.shuffle([w].concat(others(3, x => x.pos === w.pos))); return { title: '例句填空 · 选择', zhRaw, prompt: clozePrompt(cz.text, zhRaw, '<div class="hint">选出空格处单词的原形</div>'), options: o.map(x => ({ label: x.word, ok: x === w })) }; }
       case 'clozeType': { const cz = C.makeCloze(ex, w.word); const zhRaw = zhRawFor(ex, w.word); return { title: '例句填空 · 拼写', zhRaw, dockTip: true, prompt: clozePrompt(cz.text, zhRaw, `<div class="hint">提示：${esc(w.pos)} ${esc(w.meaning)}，首字母 <b>${esc(cz.answer[0])}</b>；可填句中形式或原形</div>`, true), typed: [cz.answer, w.word] }; }
-      case 'dictation': return { title: '听音默写 · 英音', prompt: `<button class="bigsay" onclick="__speak('${esc(w.word)}')" aria-label="再听一遍">🔊</button><div class="hint">点击喇叭再听一遍 · ${esc(w.ipa)}　${esc(w.pos)}</div>`, typed: [w.word], say: w.word, forceSay: true };
+      case 'dictation': return { title: '听音默写 · 英音', prompt: `<button type="button" class="bigsay" data-speak="${esc(w.word)}" aria-label="再听一遍">🔊</button><div class="hint">点击喇叭再听一遍 · ${esc(w.ipa)}　${esc(w.pos)}</div>`, typed: [w.word], say: w.word, forceSay: true };
       case 'meaningType': return { title: '看意默写', prompt: `<div class="meaning-big">${esc(w.meaning)}</div><div class="hint">${esc(w.pos)}　共 ${w.word.length} 个字母</div><div class="slots">${'<i></i>'.repeat(Math.min(w.word.length, 18))}</div>`, typed: [w.word] };
       case 'flash': return { title: '单词卡', prompt: wordHead(w), flash: true, say: w.word };
     }
@@ -925,6 +983,13 @@ function applyDaysPatch(book) {
     imePressHold = 0;
     if (!imeHeldNow()) settleImeFocus(IME_GRACE);
   }
+  $app.addEventListener('click', e => {
+    const btn = e.target.closest && e.target.closest('[data-speak]');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    speak(btn.getAttribute('data-speak') || '');
+  });
   $app.addEventListener('pointerdown', e => {
     const tok = e.target.closest && e.target.closest('.sent .tok');
     if (!tok || e.button === 2) return;
@@ -1064,7 +1129,11 @@ function applyDaysPatch(book) {
     const q = makeQ(w, type);
     container.innerHTML = `<div class="card qcard enter" id="qc"><div class="qtype">${q.title}</div><div class="prompt">${q.prompt}</div><div id="ans"></div><div id="fb"></div></div>`;
     const ans = container.querySelector('#ans'), fb = container.querySelector('#fb'), qc = container.querySelector('#qc');
-    if (q.say && (q.forceSay || S.settings.autoPlay)) setTimeout(() => speak(q.say), 200);
+    // 静音题（无 q.say）必须停掉上一题余音和未触发的自动播定时器，避免今日回顾乱播。
+    // 看词选意 / 单词卡 / 听音默写：先停旧的，再按原规则安排本词自动播（看词选意在 autoPlay 开启时仍读一次）。
+    const willSpeak = !!(q.say && (q.forceSay || S.settings.autoPlay));
+    stopSpeech();
+    if (willSpeak) queueSpeak(() => speak(q.say), 200);
     function finish(rating, pre) {
       releaseIme();
       const ok = rating > 1; const m = record(w, rating);
@@ -1121,6 +1190,7 @@ function applyDaysPatch(book) {
   function go(v, arg) {
     if (!(v in views)) v = 'home';
     clearHeroTimers();
+    stopSpeech();
     releaseIme();
     if (!BOOK || BOOK.id !== S.bookId) learnDict = null;
     document.querySelectorAll('#nav [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === TAB_OF[v]));
@@ -2008,7 +2078,8 @@ const SHARE_CARDS = [
     $app.innerHTML = progressBar(n, S.settings.dailyNew, `${n + 1}/${S.settings.dailyNew}`) + `<div class="card qcard enter${freqCls}" id="qc" data-word="${esc(w.word)}"><div class="qtype">学新词 <span class="new">NEW</span>${badge}</div>${wordHead(w)}
       <div id="reveal"><div class="blur">${esc(w.pos)} ••••••</div><button class="primary block" id="show">想一想，然后查看释义<kbd>空格</kbd></button></div></div>`;
     if (frequent === null) watchIeltsCard($app.querySelector('#qc'), w.word);
-    auto(w.word);
+    // 学新词卡出现时本词尚无 FSRS 卡片，视为第一次见面：英音连播三遍。离开本卡会 stopSpeech 取消后续遍。
+    auto(w.word, 3);
     $app.querySelector('#show').onclick = () => {
       flash($app.querySelector('#qc'), 'flip');
       $app.querySelector('#reveal').innerHTML = `${coreBlock(w)}${meaningBlock(w, true)}${etymologyBlock(w.word)}${exampleBlocks(w, true)}
@@ -2027,6 +2098,7 @@ const SHARE_CARDS = [
     };
   }
   function renderLearnFollow(w) {
+    stopSpeech();
     const view0 = C.followView(w.word, 0, '');
     if (view0.done) { renderLearnCard(w); return; }
     const n = dayStat().new;
@@ -2119,7 +2191,8 @@ const SHARE_CARDS = [
     if (replay) replay.onclick = () => speak(entry.word);
     // 听音卡在窄屏不自动聚焦，避免键盘弹起来把刚开始的英音打断。宽屏没有软键盘，仍聚焦输入框。
     const deferFocus = listen && narrowScreen();
-    if (listen) setTimeout(() => speak(entry.word), 120);
+    stopSpeech();
+    if (listen) queueSpeak(() => speak(entry.word), 120);
     const inp = ans.querySelector('#inp');
     if (!deferFocus) { try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); } }
     const go = (give) => {
