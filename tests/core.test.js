@@ -313,13 +313,13 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v51'"));
-assert.ok(sw.includes('Official Pages is at v=51 / dog-verb-shell-v51'));
-assert.ok(indexHtml.includes('style.css?v=33') && indexHtml.includes('core.js?v=35') && indexHtml.includes('app.js?v=48') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=42') && indexHtml.includes('client-adapter.js?v=41'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v52'"));
+assert.ok(sw.includes('./app.js?v=48'));
+assert.ok(sw.includes('Official Pages is at v=52 / dog-verb-shell-v52'));
+assert.ok(indexHtml.includes('style.css?v=33') && indexHtml.includes('core.js?v=35') && indexHtml.includes('app.js?v=48') && indexHtml.includes('sw.js?v=42') && indexHtml.includes('sync-app.js?v=42') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
-assert.ok(indexHtml.includes('data/books-index.js?v=44'));
-assert.ok(sw.includes('./data/books-index.js?v=43')); // sw.js left untouched this round
+assert.ok(indexHtml.includes('data/books-index.js?v=44') && sw.includes('./data/books-index.js?v=44'));
 assert.ok(indexHtml.includes('data/notice.js?v=45') && sw.includes('./data/notice.js?v=45'));
 assert.ok(indexHtml.indexOf('data/notice.js?v=45') < indexHtml.indexOf('app.js?v=48'));
 assert.ok(indexHtml.includes('data/book-ielts-days.js?v=1'));
@@ -338,7 +338,7 @@ assert.ok(!indexHtml.includes('?v=27') && !sw.includes('?v=27') && !sw.includes(
 assert.ok(!indexHtml.includes('?v=26') && !sw.includes('?v=26') && !sw.includes('shell-v26'));
 assert.ok(!indexHtml.includes('?v=25') && !sw.includes('?v=25') && !sw.includes('shell-v25'));
 assert.ok(!indexHtml.includes('?v=24') && !sw.includes('?v=24') && !sw.includes('shell-v24'));
-assert.ok(sw.includes('./data/book-ielts.js') && sw.includes('./data/book-kaoyan.js') && sw.includes('./data/book-anatomy.js'));
+assert.ok(sw.includes('./data/book-ielts.js') && sw.includes('./data/book-ielts-days.js?v=1') && sw.includes('./data/book-kaoyan.js') && sw.includes('./data/book-anatomy.js'));
 assert.ok(indexHtml.includes('data/example-zh.js?v=31') && indexHtml.includes('data/t2s.js?v=22'));
 assert.ok(sw.includes('example-zh.js?v=31') && sw.includes('t2s.js?v=22') && sw.includes('logo-doubao-2048.png?v=22'));
 assert.ok(indexHtml.includes('data/etymology.js?v=31') && sw.includes('etymology.js?v=31'));
