@@ -1,9 +1,9 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is v=51: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=51 / dog-verb-shell-v51. */
-const CACHE = 'dog-verb-shell-v51';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is v=52: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=52 / dog-verb-shell-v52. */
+const CACHE = 'dog-verb-shell-v52';
 const SHELL = [
   './index.html',
   './style.css?v=33',
-  './app.js?v=47',
+  './app.js?v=48',
   './core.js?v=35',
   './sync-wire.js?v=33',
   './sync-client.js?v=33',
@@ -11,8 +11,9 @@ const SHELL = [
   './supabase/client-adapter.js?v=41',
   './sync-config.js?v=33',
   './sync-app.js?v=42',
-  './data/books-index.js?v=43',
+  './data/books-index.js?v=44',
   './data/book-ielts.js',
+  './data/book-ielts-days.js?v=1',
   './data/book-kaoyan.js',
   './data/book-anatomy.js',
   './data/book-wp-452.js',

@@ -18,7 +18,7 @@ window.VOCAB_BOOK_INDEX = [
   "id": "ielts",
   "name": "雅思专项",
   "description": "ECDICT 中标签含 ielts 的词。若该词也在原创例句词表里，原例句放在该词条最前。",
-  "count": 4958,
+  "count": 5023,
   "file": "data/book-ielts.js"
  },
  {

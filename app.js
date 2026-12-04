@@ -3,7 +3,39 @@
   const INDEX = window.VOCAB_BOOK_INDEX || [];
   const LOADED = {}; // id -> book
   let ieltsBook = null; // 雅思专项词书对象。每日学习只拿它做成员判断，不放进 LOADED，避免其它页的查词把这本词书当成已打开的词典。
-  window.__registerBook = b => { LOADED[b.id] = b; if (b && b.id === 'ielts') ieltsBook = b; };
+  window.__registerBook = b => {
+    LOADED[b.id] = b;
+    if (b && b.id === 'ielts') { ieltsBook = b; applyDaysPatch(b); }
+  };
+function applyDaysPatch(book) {
+  const patch = window.__IELTS_DAYS_PATCH || [];
+  const index = {};
+  (book.words || []).forEach(w => { index[String(w.word).toLowerCase()] = w; });
+  for (const p of patch) {
+    const key = String(p.word).toLowerCase();
+    const ex = index[key];
+    if (ex) {
+      if (!ex.ipa && p.ipa) ex.ipa = p.ipa;
+      if (p.pos) ex.pos = p.pos;
+      if (p.meaning) ex.meaning = p.meaning;
+      if (p.affix) ex.affix = p.affix;
+      if (Array.isArray(p.senses) && p.senses.length) ex.senses = p.senses;
+      // ex.examples 不覆盖、不删除
+    } else {
+      const entry = {
+        word: p.word,
+        ipa: p.ipa || '',
+        pos: p.pos || '',
+        meaning: p.meaning || '',
+        examples: []
+      };
+      if (p.affix) entry.affix = p.affix;
+      if (Array.isArray(p.senses) && p.senses.length) entry.senses = p.senses;
+      book.words.push(entry);
+      index[key] = entry;
+    }
+  }
+}
   const $app = document.getElementById('app');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const now = () => Date.now(), today = () => C.dayKey(now());

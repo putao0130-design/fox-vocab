@@ -194,7 +194,14 @@ assert.strictEqual(nextDay.added, 5); assert.strictEqual(nextDay.fox.foodGain, 5
 global.window = {}; const books = {}; window.__registerBook = b => books[b.id] = b;
 require('../data/books-index.js'); for (const b of window.VOCAB_BOOK_INDEX) require('../' + b.file);
 const orig = require('../data/original-words.json');
-for (const id in books) { const b = books[id]; assert.strictEqual(b.words.length, window.VOCAB_BOOK_INDEX.find(x => x.id === id).count); const seen = new Set();
+for (const id in books) { const b = books[id]; const meta = window.VOCAB_BOOK_INDEX.find(x => x.id === id);
+  if (id === 'ielts') {
+    assert.strictEqual(b.words.length, 4958, 'ielts raw file count before days patch');
+    assert.strictEqual(meta.count, 5023, 'ielts index count after days patch');
+  } else {
+    assert.strictEqual(b.words.length, meta.count);
+  }
+  const seen = new Set();
   for (const w of b.words) { assert.ok(w.word && w.meaning && (w.pos || /^nce-/.test(id)), id + ' ' + w.word); assert.ok(!seen.has(w.word), 'dup ' + w.word); seen.add(w.word); assert.ok(Array.isArray(w.examples)); if (w.examples.length && id !== 'anatomy' && !/^nce-/.test(id)) assert.ok(C.hasExample(w), 'cloze ' + w.word); } }
 const core = books['ielts-toefl-core'];
 for (let i = 0; i < orig.length; i++) { assert.strictEqual(core.words[i].word, orig[i].word); assert.deepStrictEqual(core.words[i].examples, orig[i].examples); }
@@ -215,7 +222,8 @@ assert.strictEqual(books['ielts-toefl-full'].words.length, 12883, 'full count un
 assert.deepStrictEqual(window.VOCAB_BOOK_INDEX.map(b => b.id), ['ielts-toefl-core', 'ielts-toefl-full', 'ielts', 'kaoyan', 'anatomy', 'wp-452', 'nce-1', 'nce-2', 'nce-3', 'nce-4']);
 assert.deepStrictEqual(window.VOCAB_BOOK_INDEX.map(b => b.name), ['雅思托福核心词', '雅思托福全部词', '雅思专项', '考研英语', '解剖学基础词汇', 'WorldPower', '新概念第1册', '新概念第2册', '新概念第3册', '新概念第4册']);
 const ielts = books.ielts, kaoyan = books.kaoyan;
-assert.strictEqual(ielts.words.length, 4958);
+assert.strictEqual(ielts.words.length, 4958, 'ielts raw file count before days patch');
+assert.strictEqual(window.VOCAB_BOOK_INDEX.find(x => x.id === 'ielts').count, 5023);
 assert.strictEqual(kaoyan.words.length, 5005);
 assert.strictEqual(books['wp-452'].words.length, 434);
 assert.strictEqual(window.VOCAB_BOOK_INDEX.find(x => x.id === 'wp-452').count, 434);
@@ -230,6 +238,45 @@ assert.ok(!ielts.words.some(w => w.word === 'analyse'), 'analyse has no ielts ta
 assert.ok(!ielts.words.some(w => w.word === 'concept'), 'concept is toefl-only');
 assert.ok(!ielts.words.some(w => w.word === 'core'));
 assert.strictEqual(ielts.words.find(w => w.word === 'approach').examples[0], origBy.approach.examples[0]);
+require('../data/book-ielts-days.js');
+function applyDaysPatch(book) {
+  const patch = window.__IELTS_DAYS_PATCH || [];
+  const index = {};
+  (book.words || []).forEach(w => { index[String(w.word).toLowerCase()] = w; });
+  for (const p of patch) {
+    const key = String(p.word).toLowerCase();
+    const ex = index[key];
+    if (ex) {
+      if (!ex.ipa && p.ipa) ex.ipa = p.ipa;
+      if (p.pos) ex.pos = p.pos;
+      if (p.meaning) ex.meaning = p.meaning;
+      if (p.affix) ex.affix = p.affix;
+      if (Array.isArray(p.senses) && p.senses.length) ex.senses = p.senses;
+    } else {
+      const entry = {
+        word: p.word,
+        ipa: p.ipa || '',
+        pos: p.pos || '',
+        meaning: p.meaning || '',
+        examples: []
+      };
+      if (p.affix) entry.affix = p.affix;
+      if (Array.isArray(p.senses) && p.senses.length) entry.senses = p.senses;
+      book.words.push(entry);
+      index[key] = entry;
+    }
+  }
+}
+applyDaysPatch(ielts);
+assert.strictEqual(ielts.words.length, 5023, 'ielts count after days patch');
+const ieltsSeen = new Set();
+for (const w of ielts.words) {
+  const k = String(w.word).toLowerCase();
+  assert.ok(!ieltsSeen.has(k), 'dup after patch ' + w.word);
+  ieltsSeen.add(k);
+}
+assert.strictEqual(ieltsSeen.size, 5023);
+
 assert.deepStrictEqual(kaoyan.words.slice(0, 3).map(w => w.word), ['act', 'action', 'activate']);
 assert.ok(!kaoyan.words.some(w => w.word === 'monday' || w.word === 'internet'));
 const anatomy = books.anatomy;
@@ -266,14 +313,17 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v51'"));
-assert.ok(sw.includes('Official Pages is at v=51 / dog-verb-shell-v51'));
-assert.ok(indexHtml.includes('style.css?v=33') && indexHtml.includes('core.js?v=35') && indexHtml.includes('app.js?v=47') && indexHtml.includes('sw.js?v=41') && indexHtml.includes('sync-app.js?v=42') && indexHtml.includes('client-adapter.js?v=41'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v52'"));
+assert.ok(sw.includes('./app.js?v=48'));
+assert.ok(sw.includes('Official Pages is at v=52 / dog-verb-shell-v52'));
+assert.ok(indexHtml.includes('style.css?v=33') && indexHtml.includes('core.js?v=35') && indexHtml.includes('app.js?v=48') && indexHtml.includes('sw.js?v=42') && indexHtml.includes('sync-app.js?v=42') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
-assert.ok(indexHtml.includes('data/books-index.js?v=43') && sw.includes('./data/books-index.js?v=43'));
+assert.ok(indexHtml.includes('data/books-index.js?v=44') && sw.includes('./data/books-index.js?v=44'));
 assert.ok(indexHtml.includes('data/notice.js?v=45') && sw.includes('./data/notice.js?v=45'));
-assert.ok(indexHtml.indexOf('data/notice.js?v=45') < indexHtml.indexOf('app.js?v=47'));
+assert.ok(indexHtml.indexOf('data/notice.js?v=45') < indexHtml.indexOf('app.js?v=48'));
+assert.ok(indexHtml.includes('data/book-ielts-days.js?v=1'));
+assert.ok(indexHtml.indexOf('data/books-index.js?v=44') < indexHtml.indexOf('data/book-ielts-days.js?v=1') && indexHtml.indexOf('data/book-ielts-days.js?v=1') < indexHtml.indexOf('app.js?v=48'));
 global.window = global.window || {};
 require('../data/notice.js');
 assert.strictEqual(window.DV_NOTICE.version, '6.0');
@@ -288,7 +338,7 @@ assert.ok(!indexHtml.includes('?v=27') && !sw.includes('?v=27') && !sw.includes(
 assert.ok(!indexHtml.includes('?v=26') && !sw.includes('?v=26') && !sw.includes('shell-v26'));
 assert.ok(!indexHtml.includes('?v=25') && !sw.includes('?v=25') && !sw.includes('shell-v25'));
 assert.ok(!indexHtml.includes('?v=24') && !sw.includes('?v=24') && !sw.includes('shell-v24'));
-assert.ok(sw.includes('./data/book-ielts.js') && sw.includes('./data/book-kaoyan.js') && sw.includes('./data/book-anatomy.js'));
+assert.ok(sw.includes('./data/book-ielts.js') && sw.includes('./data/book-ielts-days.js?v=1') && sw.includes('./data/book-kaoyan.js') && sw.includes('./data/book-anatomy.js'));
 assert.ok(indexHtml.includes('data/example-zh.js?v=31') && indexHtml.includes('data/t2s.js?v=22'));
 assert.ok(sw.includes('example-zh.js?v=31') && sw.includes('t2s.js?v=22') && sw.includes('logo-doubao-2048.png?v=22'));
 assert.ok(indexHtml.includes('data/etymology.js?v=31') && sw.includes('etymology.js?v=31'));
