@@ -1276,21 +1276,70 @@ function passFollow(w) {
   assert.ok(audios.length >= 1, '看词选意 still autoplays');
   assert.ok(audios.every(u => /dictvoice\?audio=analyse&type=1$/.test(u)), audios.join(','));
 
-  // Leftover: after 看词选意 starts audio, switching to a silent type must pause and not keep chaining.
+  // T6 race (a624950 failed): play() still pending / Youdao in-flight when switching to a silent
+  // 今日回顾 question. pause-only lets the late play() start on the silent card; must abort src.
   audios = [];
-  let pauseCount = 0;
+  let pauseCount = 0, loadCount = 0, lateStarts = 0;
+  const instances = [];
   const PrevAudio = w.Audio;
+  w.Audio = function (src) {
+    audios.push(src);
+    const self = this;
+    instances.push(self);
+    this.src = src;
+    this._paused = false;
+    this._playing = false;
+    this.pause = () => { this._paused = true; this._playing = false; pauseCount++; };
+    this.load = () => { loadCount++; };
+    this.removeAttribute = (n) => { if (n === 'src') { this.src = ''; } };
+    this.addEventListener = () => {};
+    // In-flight fetch: settle after the silent question's stopSpeech would have run.
+    this.play = () => new Promise(resolve => {
+      setTimeout(() => {
+        if (self.src) {
+          // Browser starting playback when the pending media becomes ready.
+          self._playing = true;
+          self._paused = false;
+          lateStarts++;
+        }
+        resolve();
+      }, 80);
+    });
+  };
+  w.__speak('available');
+  assert.ok(audios.some(u => /audio=available&type=1$/.test(u)), audios.join(','));
+  // 今日回顾「下一个」→ showQ(silent) path: practice clozeType also hits showQ → stopSpeech.
+  w.__go('practice');
+  q(w, '[data-m="clozeType"]').click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.ok(pauseCount >= 1, 'stopSpeech pauses the in-flight Audio');
+  await new Promise(r => setTimeout(r, 120));
+  assert.ok(loadCount >= 1, 'stopSpeech must load() to abort the network element');
+  assert.ok(instances.every(a => !a.src), 'src cleared so a late play cannot resume');
+  assert.strictEqual(lateStarts, 0, 'late play() must not start after stopSpeech, got ' + lateStarts);
+  assert.ok(instances.every(a => !a._playing), 'no Audio left playing on the silent card');
+  assert.ok(!audios.some(u => /audio=benefit&type=1$/.test(u)), 'silent card does not auto-speak its own word');
+  // Same abort via explicit stopSpeech (finish → 下一个 → showQ also ends here).
+  audios = []; instances.length = 0; pauseCount = 0; loadCount = 0; lateStarts = 0;
+  w.__speak('available');
+  w.__stopSpeech();
+  await new Promise(r => setTimeout(r, 120));
+  assert.strictEqual(lateStarts, 0, 'direct stopSpeech aborts in-flight play');
+  assert.ok(instances.every(a => !a.src && !a._playing));
+  w.Audio = PrevAudio;
+
+  // Still-playing leftover (play already settled) must also stop when entering a silent type.
+  audios = [];
+  pauseCount = 0;
   w.Audio = function (src) {
     audios.push(src);
     this.src = src;
     this._paused = false;
-    this.play = () => {
-      this._paused = false;
-      const self = this;
-      // Do NOT auto-fire onended here — simulate still-playing leftover audio.
-      return Promise.resolve();
-    };
+    this.play = () => { this._paused = false; return Promise.resolve(); };
     this.pause = () => { this._paused = true; pauseCount++; };
+    this.load = () => {};
+    this.removeAttribute = (n) => { if (n === 'src') this.src = ''; };
+    this.addEventListener = () => {};
   };
   w.__go('practice');
   q(w, '[data-m="w2m"]').click();

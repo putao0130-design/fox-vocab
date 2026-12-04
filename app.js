@@ -180,6 +180,8 @@ function applyDaysPatch(book) {
 
   // ---------- 英音发音：有道 type=1，失败时用 en-GB 语音合成 ----------
   let lastAudio = null;
+  let speakGen = 0;
+  const liveAudios = new Set();
   const speakTimers = [];
   function clearSpeakTimers() {
     while (speakTimers.length) clearTimeout(speakTimers.pop());
@@ -193,11 +195,25 @@ function applyDaysPatch(book) {
     speakTimers.push(id);
     return id;
   }
+  // 硬中止：仅 pause 挡不住「play 仍在 pending / 有道还在拉」的晚到开播（今日回顾 T6）。
+  function killAudioEl(a) {
+    if (!a) return;
+    try { a.onended = null; a.onerror = null; } catch (e) { /* ignore */ }
+    try { a.pause(); } catch (e) { /* ignore */ }
+    try {
+      a.removeAttribute('src');
+      a.src = '';
+      if (typeof a.load === 'function') a.load();
+    } catch (e) { /* ignore */ }
+    liveAudios.delete(a);
+  }
   function stopSpeech() {
+    speakGen++;
     clearSpeakTimers();
-    if (lastAudio) {
-      try { lastAudio.onended = null; lastAudio.onerror = null; lastAudio.pause(); } catch (e) { /* ignore */ }
-      lastAudio = null;
+    if (lastAudio) { killAudioEl(lastAudio); lastAudio = null; }
+    if (liveAudios.size) {
+      for (const a of [...liveAudios]) killAudioEl(a);
+      liveAudios.clear();
     }
     if ('speechSynthesis' in window) {
       try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
@@ -210,25 +226,35 @@ function applyDaysPatch(book) {
   // then：本遍结束后的回调（用于首次见面连播）。pause 换片前清掉 onerror，避免 AbortError 误走 TTS。
   function speak(word, then) {
     window.__lastSpoken = { word, url: C.audioUrl(word) };
+    const gen = speakGen;
     try {
-      if (lastAudio) {
-        try { lastAudio.onended = null; lastAudio.onerror = null; lastAudio.pause(); } catch (e) { /* ignore */ }
-      }
-      const a = new Audio(C.audioUrl(word)); lastAudio = a; let fell = false;
-      const done = () => { if (typeof then === 'function' && lastAudio === a) then(); };
+      if (lastAudio) killAudioEl(lastAudio);
+      const a = new Audio(C.audioUrl(word)); lastAudio = a; liveAudios.add(a); let fell = false;
+      const stale = () => gen !== speakGen || lastAudio !== a;
+      const done = () => {
+        if (stale()) { killAudioEl(a); return; }
+        liveAudios.delete(a);
+        if (typeof then === 'function') then();
+      };
       const fb = () => {
-        if (fell) return;
+        if (fell || stale()) { killAudioEl(a); return; }
         fell = true;
+        liveAudios.delete(a);
         const ok = tts(word);
         if (typeof then === 'function') queueSpeak(then, ok ? 1100 : 0);
       };
       a.onerror = fb;
       a.onended = done;
+      // 晚到的 playing：stop 之后才真正开播时立刻杀掉。
+      a.addEventListener('playing', () => { if (stale()) killAudioEl(a); });
       const p = a.play();
-      if (p && p.catch) p.catch(err => {
-        if (err && err.name === 'AbortError') return;
-        fb();
-      });
+      if (p && p.then) {
+        p.then(() => { if (stale()) killAudioEl(a); }).catch(err => {
+          if (err && err.name === 'AbortError') return;
+          if (stale()) { killAudioEl(a); return; }
+          fb();
+        });
+      }
       return true;
     } catch (e) {
       const ok = tts(word);
