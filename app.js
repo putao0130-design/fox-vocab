@@ -876,6 +876,63 @@ function applyDaysPatch(book) {
     return `<div class="etymon"><div class="etymon-title">词根词缀</div><div class="etymon-chain">${chain}</div><ul class="etymon-list">${items}</ul><p class="etymon-src">来源：<a href="${esc(href)}" target="_blank" rel="noopener">${esc(src)}</a></p></div>`;
   }
 
+  function splitCoreRoot(text) {
+    const raw = String(text || '').trim();
+    const lead = raw.match(/^([A-Za-z][A-Za-z0-9-]*-?)（([^）]*)）\s*(.*)$/);
+    const tidy = s => s
+      .replace(/动词古英语|古诺尔斯语|古英语|拉丁/g, ' ')
+      .replace(/的\s*的/g, '的')
+      .replace(/\s*\+\s*/g, ' + ')
+      .replace(/\s*→\s*/g, ' → ')
+      .replace(/([\u4e00-\u9fff”"])([A-Za-z])/g, '$1 $2')
+      .replace(/([A-Za-z])([\u4e00-\u9fff])/g, '$1 $2')
+      .replace(/\s+/g, ' ')
+      .replace(/^[，,；;、\s]+/, '')
+      .replace(/，\s*，/g, '，')
+      .trim();
+    if (lead) return { morpheme: lead[1], gloss: [lead[2], lead[3]].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() };
+    const any = raw.match(/([A-Za-z][A-Za-z0-9-]*-?)（([^）]*)）/);
+    if (any) return { morpheme: any[1], gloss: tidy(raw.replace(any[0], ' ' + any[2] + ' ')) };
+    const word = raw.match(/[A-Za-z][A-Za-z-]{2,}/);
+    if (word) return { morpheme: word[0], gloss: tidy(raw.replace(word[0], ' ')) };
+    return { morpheme: '', gloss: raw };
+  }
+  function glossBits(s) {
+    return String(s || '').split(/[；;，,]/).map(t => t.replace(/\s+/g, '')).filter(t => t.length >= 2);
+  }
+  function glossOverlap(a, b) {
+    const pa = glossBits(a), pb = glossBits(b);
+    return pa.some(p => pb.indexOf(p) !== -1);
+  }
+  const CORE_KEY_LABEL = '考试重点';
+  function coreGlossHtml(gloss) {
+    const parts = String(gloss || '').split('；');
+    return parts.map((part, i) => `<span class="core-gloss-part">${esc(i < parts.length - 1 ? part + '；' : part)}</span>`).join('');
+  }
+  function coreSenseKey(w, sense) {
+    if (sense && sense.key === true) return true;
+    const rows = w && Array.isArray(w.senses) ? w.senses : [];
+    return rows.some(r => r && r.key === true && glossOverlap(sense.gloss, r.gloss));
+  }
+  function coreBlock(w) {
+    if (!C.coreOf) return '';
+    const core = w && C.coreOf(w.word);
+    if (!core || !core.scene) return '';
+    const list = (Array.isArray(core.senses) ? core.senses : []).filter(s => s && s.gloss);
+    const rows = list.map(s => {
+      const key = coreSenseKey(w, s);
+      const mark = key ? `<span class="core-key">${CORE_KEY_LABEL}</span>` : '';
+      return `<li class="core-sense${key ? ' is-key' : ''}"><div class="core-gloss-row"><span class="tag">${esc(s.pos)}</span><b class="core-gloss">${coreGlossHtml(s.gloss)}</b></div>${mark}<i class="core-tick" aria-hidden="true"></i><p class="core-line">${esc(s.line || '')}</p></li>`;
+    }).join('');
+    const root = core.root && (core.root.text || core.root.morpheme) ? core.root : null;
+    const parts = root ? (root.morpheme ? { morpheme: String(root.morpheme), gloss: String(root.gloss || root.text || '') } : splitCoreRoot(root.text)) : null;
+    const chips = root && Array.isArray(root.cognates) ? root.cognates.filter(Boolean) : [];
+    const rootHtml = parts ? `<div class="core-root"><div class="core-root-line"><span class="core-root-pill">词根</span>${parts.morpheme ? `<b class="core-morph">${esc(parts.morpheme)}</b>` : ''}${parts.gloss ? `<span class="core-root-gloss">${esc(parts.gloss)}</span>` : ''}</div>${chips.length ? `<div class="core-cognates"><span class="core-homo">同源</span>${chips.map(c => `<span class="core-chip">${esc(c)}</span>`).join('')}</div>` : ''}</div>` : '';
+    const confRows = (Array.isArray(core.confusables) ? core.confusables : []).filter(c => c && c.word);
+    const confHtml = confRows.length ? `<details class="core-confuse"><summary><span>易混词 · ${confRows.length} 个</span><i class="core-chevron" aria-hidden="true"></i></summary><ul>${confRows.map(c => `<li><b>${esc(c.word)}</b>${esc(c.note || '')}</li>`).join('')}</ul></details>` : '';
+    const stack = list.length > 6 ? ' is-stack' : '';
+    return `<section class="core"><div class="core-head"><span class="core-emoji" aria-hidden="true">${esc(core.emoji || '')}</span><span class="core-label">核心含义 · 小剧场</span></div><div class="core-narrator"><img class="core-mascot" src="assets/dog-mascot-transparent.png?v=22" alt=""><p class="core-scene">${esc(core.scene)}</p></div>${rows ? `<ul class="core-senses${stack}">${rows}</ul>` : ''}${rootHtml}${confHtml}</section>`;
+  }
   function meaningLine(w, big) {
     return `<div class="dmean${big ? ' big' : ''}"><span class="tag">${esc(w.pos)}</span> ${esc(w.meaning)}</div>`;
   }
@@ -891,7 +948,7 @@ function applyDaysPatch(book) {
   }
   function detail(w, mode) {
     const gloss = mode === 'line' ? meaningLine(w, false) : meaningBlock(w, false);
-    return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> ${sayBtn(w.word)}</div>` + gloss + etymologyBlock(w.word) + exampleBlocks(w, true) + '</div>';
+    return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> ${sayBtn(w.word)}</div>` + coreBlock(w) + gloss + etymologyBlock(w.word) + exampleBlocks(w, true) + '</div>';
   }
   function gradeButtons(card) {
     const p = C.preview(card, now());
@@ -1701,7 +1758,7 @@ const SHARE_CARDS = [
     auto(w.word);
     $app.querySelector('#show').onclick = () => {
       flash($app.querySelector('#qc'), 'flip');
-      $app.querySelector('#reveal').innerHTML = `${meaningBlock(w, true)}${etymologyBlock(w.word)}${exampleBlocks(w, true)}
+      $app.querySelector('#reveal').innerHTML = `${coreBlock(w)}${meaningBlock(w, true)}${etymologyBlock(w.word)}${exampleBlocks(w, true)}
       <div class="hint center">你对这个词的熟悉程度？</div>${gradeButtons(null)}
       <button class="ghost block" id="known">😎 太熟了，直接标为掌握</button>`;
       const add = (rating, known) => {

@@ -1058,6 +1058,26 @@ function followView(headword, index, wrongKey) {
     return sortSenses(out);
   }
 
-  const api = { MIN, DAY, MASTER_DAYS, Rating, RATING_LABELS, State: F.State, V1_INTERVALS, dayKey, daysBetween, shiftDay, emptyCard, learnCard, isDue, grade, markKnown, preview, fmtInterval, intervalDays, migrateCard, migrate, audioUrl, pickVoice, streak, monthGrid, dailyQuote, findForm, makeCloze, hasExample, norm, answerMatch, dictationMatch, learnDictationKind, followPress, followView, checkSentence, foxLevel, foxAge, foxStage, foxMood, applyHunger, addFood, feed, shuffle, HUNGER_PER_DAY, FEED_HUNGER, FEED_XP, FOOD_DAILY_CAP, XP_NEW, XP_REVIEW, XP_MASTER, XP_DAILY, wordCandidates, findInLists, maskExampleZh, revealExampleZh, lemmaHint, parseYoudaoEntry, parseWiktionaryEntry, classifyLookupError, lookupFailureMessage, imeBottom, etymologyOf, sensesOf, sortSenses };
+  // 核心含义。没有条目就返回 null，调用方整块不渲染。
+  function coreMap(data) {
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+    var g = typeof globalThis !== 'undefined' ? globalThis : root;
+    if (g && g.DOGVERB_CORE && typeof g.DOGVERB_CORE === 'object') return g.DOGVERB_CORE;
+    if (root && root.DOGVERB_CORE && typeof root.DOGVERB_CORE === 'object') return root.DOGVERB_CORE;
+    if (typeof window !== 'undefined' && window.DOGVERB_CORE && typeof window.DOGVERB_CORE === 'object') return window.DOGVERB_CORE;
+    return null;
+  }
+
+  function coreOf(word, data) {
+    var key = senseWord(word);
+    if (!key) return null;
+    var map = coreMap(data);
+    if (!map || !Object.prototype.hasOwnProperty.call(map, key)) return null;
+    var row = map[key];
+    if (!row || typeof row !== 'object' || !row.scene) return null;
+    return row;
+  }
+
+  const api = { MIN, DAY, MASTER_DAYS, Rating, RATING_LABELS, State: F.State, V1_INTERVALS, dayKey, daysBetween, shiftDay, emptyCard, learnCard, isDue, grade, markKnown, preview, fmtInterval, intervalDays, migrateCard, migrate, audioUrl, pickVoice, streak, monthGrid, dailyQuote, findForm, makeCloze, hasExample, norm, answerMatch, dictationMatch, learnDictationKind, followPress, followView, checkSentence, foxLevel, foxAge, foxStage, foxMood, applyHunger, addFood, feed, shuffle, HUNGER_PER_DAY, FEED_HUNGER, FEED_XP, FOOD_DAILY_CAP, XP_NEW, XP_REVIEW, XP_MASTER, XP_DAILY, wordCandidates, findInLists, maskExampleZh, revealExampleZh, lemmaHint, parseYoudaoEntry, parseWiktionaryEntry, classifyLookupError, lookupFailureMessage, imeBottom, etymologyOf, sensesOf, sortSenses, coreOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VocabCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
