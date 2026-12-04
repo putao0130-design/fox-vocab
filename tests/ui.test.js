@@ -11,7 +11,7 @@ async function boot(setup) {
   w.Audio = function (src) { audios.push(src); this.src = src; this.play = () => Promise.resolve(); this.pause = () => {}; };
   w.__bookLoader = file => { loads.push(file); w.eval(read(file.split('?')[0])); return Promise.resolve(); };
   if (setup) setup(w);
-  for (const f of ['vendor/ts-fsrs.umd.js', 'data/books-index.js', 'data/example-zh.js', 'data/t2s.js', 'data/senses.js', 'core.js', 'app.js']) w.eval(read(f));
+  for (const f of ['vendor/ts-fsrs.umd.js', 'data/books-index.js', 'data/example-zh.js', 'data/t2s.js', 'data/senses.js', 'data/core.js', 'core.js', 'app.js']) w.eval(read(f));
   await w.__ready; return w;
 }
 const q = (w, s) => w.document.querySelector(s), txt = w => w.document.getElementById('app').textContent;
@@ -77,7 +77,7 @@ function passFollow(w) {
   w.__go('learn'); audios = [];
   for (let i = 0; i < 20; i++) { passFollow(w); q(w, '#show').click(); if (i === 0) q(w, '#known').click(); else q(w, `[data-g="${i % 2 ? 3 : 1}"]`).click(); passDict(w); }
   assert.ok(txt(w).includes('已完成'), 'daily target done');
-  assert.strictEqual(Object.keys(w.__state().books['ielts-toefl-core'].cards).length, 20); assert.strictEqual(w.__state().fox.food, 5);
+  assert.strictEqual(Object.keys(w.__state().books['ielts-toefl-core'].cards).length, 20); assert.strictEqual(w.__state().fox.food, 0, '认识新词不产粮');
   await new Promise(r => setTimeout(r, 300));
   assert.ok(audios.length >= 1 && audios.every(u => /^https:\/\/dict\.youdao\.com\/dictvoice\?audio=[a-z-]+&type=1$/.test(u)), 'UK audio ' + audios[0]);
   w.__speak('analyse'); assert.strictEqual(w.__lastSpoken.url, 'https://dict.youdao.com/dictvoice?audio=analyse&type=1');
@@ -99,9 +99,12 @@ function passFollow(w) {
   // 无例句的词也能造句
   w.__go('sentence', 'different'); assert.ok(q(w, '#ref').disabled);
   // 宠物
-  w.__go('pet'); assert.ok(txt(w).includes('月龄')); const food = w.__state().fox.food; q(w, '#f1').click(); assert.strictEqual(w.__state().fox.food, food - 1); assert.strictEqual(w.__state().fox.xp, 10);
+  w.__go('pet'); assert.ok(txt(w).includes('月龄')); const food = w.__state().fox.food; const xpBefore = w.__state().fox.xp; q(w, '#f1').click();
+  if (food > 0) { assert.strictEqual(w.__state().fox.food, food - 1); assert.strictEqual(w.__state().fox.xp, xpBefore + w.VocabCore.FEED_XP); }
+  else { assert.strictEqual(w.__state().fox.food, food); assert.strictEqual(w.__state().fox.xp, xpBefore); }
+  const xpKept = w.__state().fox.xp;
   // 持久化
-  w = await boot(); assert.strictEqual(w.__state().fox.xp, 10);
+  w = await boot(); assert.strictEqual(w.__state().fox.xp, xpKept);
   const h = w.__state().fox.hunger; offset = 3 * D; w = await boot(); w.__go('pet'); assert.ok(w.__state().fox.hunger < h, 'hunger drops');
   w.__go('words'); assert.ok(txt(w).includes('共 2209 词'));
   // 切换到全部词书 -> 此时才加载
@@ -699,55 +702,43 @@ function passFollow(w) {
   let shared = null;
   Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: p => !!(p && p.files && p.files[0]) });
   Object.defineProperty(w.navigator, 'share', { configurable: true, value: p => { shared = p; return Promise.resolve(); } });
-  const quote = w.VocabCore.dailyQuote(dayKey);
-  const photos = ['kubota-garden-seattle.jpg', 'lyon-riverside-terrace.jpg', 'wallabi-beach.jpg'];
+  // 竖版 30 天卡组按打卡天数取卡，不按日历金句。两天打卡落到第 2 张。
+  const cardEn = 'Get busy living, or get busy dying.';
+  const cardZh = '要么忙着活下去，要么忙着去死。';
   q(w, '.sharecal').click();
   await new Promise(r => setTimeout(r, 250));
-  assert.ok(canvases.some(c => c.width === 1080 && c.height === 1080), 'square card');
+  assert.ok(canvases.some(c => c.width === 2160 && c.height === 3240), 'portrait card ' + canvases.map(c => c.width + 'x' + c.height).join(','));
   assert.ok(shared && shared.files[0].type === 'image/png', 'share file');
   assert.ok(shared.files[0].name.indexOf(dayKey) !== -1, shared.files[0].name);
-  assert.ok(shared.text.indexOf(quote.zh) !== -1 && shared.text.indexOf('《破产姐妹》') !== -1, shared.text);
+  assert.ok(shared.text.indexOf(cardZh) !== -1 && shared.text.indexOf('肖申克') !== -1, shared.text);
   assert.ok(shared.text.indexOf('连续打卡') === -1, 'share text is the quote');
   assert.ok(!q(w, '#sharesheet'), 'sheet stays hidden when share works');
   assert.ok(q(w, '.cal') && txt(w).includes('近 28 天打卡'), 'calendar still in the app');
-  assert.ok(!txt(w).includes(quote.en), 'quote is on the image, not the calendar');
+  assert.ok(!txt(w).includes(cardEn), 'quote is on the image, not the calendar');
   const texts = ops.filter(o => o.op === 'fillText').map(o => String(o.args[0]));
-  const unique = []; texts.forEach(t => { if (unique.indexOf(t) === -1) unique.push(t); });
-  const enDrawn = unique.filter(t => /^[A-Za-z0-9 ,.'’]+$/.test(t));
-  assert.strictEqual(enDrawn.join(' '), quote.en, enDrawn.join(' | '));
-  assert.ok(unique.indexOf(quote.zh) !== -1, 'chinese line');
-  assert.ok(unique.indexOf('《破产姐妹》') !== -1, 'source title');
-  assert.ok(unique.indexOf('Dog Verb  ·  每日金句') !== -1, 'brand line');
-  assert.ok(unique.indexOf('本日学习 0 个，复习 0 个') !== -1, 'zero counts still render');
-  assert.strictEqual(textTop(ops, quote.zh), 888, 'chinese quote stays put');
-  assert.strictEqual(textTop(ops, '《破产姐妹》'), 946, 'source stays put');
-  assert.strictEqual(textTop(ops, 'Dog Verb  ·  每日金句'), 978, 'brand stays put');
-  assert.strictEqual(textTop(ops, '本日学习 0 个，复习 0 个'), 1014, 'stats sit under the brand');
-  assert.ok(textTop(ops, '本日学习 0 个，复习 0 个') + 32 < 1080, 'stats are not clipped');
-  assert.ok(!unique.some(t => t === '连续打卡' || t.indexOf('累计') !== -1 || /^\d+$/.test(t)), unique.join('|'));
-  assert.strictEqual(ops.filter(o => o.op === 'stroke').length, 1, 'gold rule only');
-  assert.ok(ops.some(o => o.op === 'set' && o.key === 'strokeStyle' && String(o.value).toUpperCase() === '#F0BB51'));
-  assert.ok(ops.some(o => o.op === 'set' && o.key === 'lineWidth' && o.value === 2));
+  const painted = texts.join('');
+  assert.ok(painted.includes(cardEn), 'english line');
+  assert.ok(painted.includes(cardZh), 'chinese line');
+  assert.ok(painted.includes('肖申克'), 'source title');
+  assert.ok(painted.includes('Dog Verb'), 'brand line');
+  assert.ok(painted.includes('今日新学') && painted.includes('今日复习') && texts.filter(t => t === '0').length >= 2, 'zero counts still render');
+  assert.ok(textTop(ops, '今') < 1620, 'stats are not clipped');
+  assert.ok(!painted.includes('连续打卡') && !painted.includes('累计'), painted);
   const drawn = ops.filter(o => o.op === 'drawImage');
-  assert.ok(drawn.every(o => o.args[0] && o.args[0]._decoded), 'draw only after decode');
+  assert.ok(drawn.length >= 1 && drawn.every(o => o.args[0] && o.args[0]._decoded), 'draw only after decode');
   const drawnSrc = drawn.map(o => o.args[0] && o.args[0]._src || '');
-  assert.ok(drawnSrc.some(s => s.indexOf(photos[quote.index]) !== -1), 'today landscape ' + photos[quote.index]);
-  assert.ok(drawnSrc.some(s => s.indexOf('logo-doubao') !== -1), 'doubao logo');
+  assert.ok(drawnSrc.some(s => s.indexOf('dv-b02.jpg') !== -1), 'day-2 landscape ' + drawnSrc.join(','));
   assert.ok(drawnSrc.every(s => s.indexOf('dog-mascot-transparent') === -1), 'share card has no second dog');
   assert.ok(drawnSrc.every(s => s.indexOf('paw-check') === -1), 'calendar paw is not on the card');
   assert.ok(drawnSrc.every(s => s.indexOf('dog-mascot.png') === -1), 'in-app mascot stays off the card');
   offset = 36 * 60 * 60 * 1000;
-  const day2 = w.VocabCore.dayKey(w.Date.now());
-  const quote2 = w.VocabCore.dailyQuote(day2);
-  assert.notStrictEqual(quote2.index, quote.index, 'next day is a different card');
   ops.length = 0; shared = null;
   q(w, '.sharecal').click();
   await new Promise(r => setTimeout(r, 250));
-  const texts2 = [];
-  ops.filter(o => o.op === 'fillText').forEach(o => { const t = String(o.args[0]); if (texts2.indexOf(t) === -1) texts2.push(t); });
-  assert.strictEqual(texts2.filter(t => /^[A-Za-z0-9 ,.'’]+$/.test(t)).join(' '), quote2.en);
-  assert.ok(texts2.indexOf('本日学习 0 个，复习 0 个') !== -1, 'next day with no finished counts still shows zeros');
-  assert.ok(ops.some(o => o.op === 'drawImage' && String(o.args[0] && o.args[0]._src || '').indexOf(photos[quote2.index]) !== -1));
+  const texts2 = ops.filter(o => o.op === 'fillText').map(o => String(o.args[0]));
+  assert.ok(texts2.join('').includes(cardEn), 'deck index follows study days, not the clock');
+  assert.ok(texts2.join('').includes('今日新学') && texts2.filter(t => t === '0').length >= 2, 'next clock day with no finished counts still shows zeros');
+  assert.ok(ops.some(o => o.op === 'drawImage' && String(o.args[0] && o.args[0]._src || '').indexOf('dv-b02.jpg') !== -1));
   assert.ok(ops.filter(o => o.op === 'drawImage').every(o => String(o.args[0] && o.args[0]._src || '').indexOf('dog-mascot') === -1), 'next card also has only the logo');
   offset = 0;
   shared = null;
@@ -781,10 +772,9 @@ function passFollow(w) {
   q(w, '.sharecal').click();
   await new Promise(r => setTimeout(r, 250));
   const statsDrawn = ops.filter(o => o.op === 'fillText').map(o => String(o.args[0]));
-  assert.ok(statsDrawn.includes('本日学习 7 个，复习 4 个'), statsDrawn.filter((t, i, a) => a.indexOf(t) === i).join('|'));
-  assert.ok(!statsDrawn.includes('本日学习 20 个，复习 4 个') && !statsDrawn.includes('本日学习 7 个，复习 11 个') && !statsDrawn.includes('本日学习 7 个，复习 15 个'));
-  assert.strictEqual(textTop(ops, quote.zh), 888, 'seeded card does not move the quote');
-  assert.strictEqual(textTop(ops, '本日学习 7 个，复习 4 个'), 1014);
+  assert.ok(statsDrawn.join('').includes('今日新学') && statsDrawn.includes('7') && statsDrawn.join('').includes('今日复习') && statsDrawn.includes('4'), statsDrawn.join(''));
+  assert.ok(!statsDrawn.includes('11') && !statsDrawn.includes('20'), 'counts are not the goal or the due pile');
+  assert.ok(statsDrawn.includes(cardZh), 'quote stays on the card');
   const card = await w.__renderQuoteCard(dayKey);
   assert.strictEqual(card.studied, 7);
   assert.strictEqual(card.reviewed, 4);
@@ -1089,6 +1079,101 @@ function passFollow(w) {
   assert.ok(q(w, '.dmean.big') && q(w, '.dmean').textContent.includes('行动'));
   assert.ok(!q(w, '.senses'));
   assert.ok(q(w, '.etymon') && txt(w).includes('词根词缀'), 'roots still render after reveal');
+
+  // 核心含义：credit 翻开后出现，并排在释义上面；没有数据的词整块不出现。
+  store = {}; loads = []; audios = [];
+  store['foxVocab.v2'] = JSON.stringify({
+    v: 2, bookId: 'ielts-toefl-core', settings: { dailyNew: 20, autoPlay: false },
+    books: { 'ielts-toefl-core': { cards: {}, sentences: {}, today: ['credit'] } },
+    customBooks: [], days: {}, studyDays: [],
+    fox: { food: 0, xp: 0, hunger: 80, lastCheck: '2026-11-27', fed: 0, name: '小狗' }
+  });
+  w = await boot();
+  w.__go('learn');
+  assert.strictEqual(q(w, '[data-follow]').dataset.follow, 'credit');
+  assert.ok(!q(w, '.core'), '跟写不显示核心含义');
+  passFollow(w);
+  assert.ok(q(w, '#show') && !q(w, '.core'), '翻开前不显示核心含义');
+  q(w, '#show').click();
+  assert.ok(q(w, '#reveal .core'), 'credit renders the core block');
+  assert.ok(q(w, '#reveal .core-label').textContent.includes('核心含义 · 小剧场'));
+  assert.ok(q(w, '#reveal .core-mascot').getAttribute('src').includes('assets/dog-mascot-transparent.png'));
+  assert.strictEqual(q(w, '#reveal .core-emoji').textContent, '🎫');
+  assert.ok(q(w, '#reveal .core-scene').textContent.includes('你手里攥着一张写着“靠谱”的小票，拿着它就能换东西'));
+  assert.deepStrictEqual([...w.document.querySelectorAll('#reveal .core-gloss')].map(el => el.textContent), ['信用；赊账', '学分', '功劳；赞扬', '相信；归功于']);
+  assert.ok(q(w, '#reveal .core-line').textContent.includes('亮出小票，先把货拿走'));
+  assert.strictEqual(q(w, '#reveal .core-sense.is-key .core-gloss').textContent, '信用；赊账');
+  assert.strictEqual(q(w, '#reveal .core-key').textContent, '考试重点');
+  assert.strictEqual(w.document.querySelectorAll('#reveal .core-sense.is-key').length, 1);
+  assert.ok(q(w, '#reveal .core-sense.is-key .core-line').textContent.includes('亮出小票，先把货拿走'));
+  assert.strictEqual(q(w, '#reveal .core-morph').textContent, 'cred-');
+  assert.ok(q(w, '#reveal .core-root-gloss').textContent.includes('拉丁 credere，相信'));
+  assert.ok(q(w, '#reveal .core-cognates').textContent.includes('credible'));
+  const conf = q(w, '#reveal details.core-confuse');
+  assert.ok(conf && conf.open === false && conf.querySelector('summary').textContent.includes('易混词 · 1 个'));
+  assert.ok(conf.textContent.includes('trust'));
+  const revealHtml = q(w, '#reveal').innerHTML;
+  assert.ok(revealHtml.indexOf('class="core"') < revealHtml.indexOf('dmean'), 'core block sits above the meaning');
+  assert.ok(q(w, '#reveal .dmean'));
+  assert.ok(css.includes('--color-accent-soft:#FBEBCB') && css.includes('--color-line:#E8E0D6'));
+
+  store = {}; loads = []; audios = [];
+  store['foxVocab.v2'] = JSON.stringify({
+    v: 2, bookId: 'ielts-toefl-core', settings: { dailyNew: 20, autoPlay: false },
+    books: { 'ielts-toefl-core': { cards: {}, sentences: {}, today: ['encounter'] } },
+    customBooks: [], days: {}, studyDays: [],
+    fox: { food: 0, xp: 0, hunger: 80, lastCheck: '2026-11-27', fed: 0, name: '小狗' }
+  });
+  w = await boot();
+  w.__go('preview');
+  assert.ok(q(w, '.detail .core'), 'encounter detail shows the core block');
+  assert.ok(q(w, '.detail .core-scene').textContent.includes('窄巷里两个人迎面'));
+  assert.ok(q(w, '.detail .core-confuse summary').textContent.includes('易混词 · 2 个'));
+  assert.strictEqual(q(w, '.detail .core-sense.is-key .core-gloss').textContent, '遇到；碰到');
+  assert.strictEqual(q(w, '.detail .core-key').textContent, '考试重点');
+  const detailHtml = q(w, '.detail').innerHTML;
+  assert.ok(detailHtml.indexOf('class="core"') < detailHtml.indexOf('dmean'), 'detail puts the core block above the meaning');
+
+  store = {}; loads = []; audios = [];
+  store['foxVocab.v2'] = JSON.stringify({
+    v: 2, bookId: 'ielts-toefl-core', settings: { dailyNew: 20, autoPlay: false },
+    books: { 'ielts-toefl-core': { cards: {}, sentences: {}, today: ['analyse'] } },
+    customBooks: [], days: {}, studyDays: [],
+    fox: { food: 0, xp: 0, hunger: 80, lastCheck: '2026-11-27', fed: 0, name: '小狗' }
+  });
+  w = await boot();
+  w.__go('learn');
+  passFollow(w);
+  q(w, '#show').click();
+  assert.ok(!q(w, '.core'), 'a word without core data does not render the block');
+  assert.ok(q(w, '.dmean.big') && q(w, '.dmean').textContent.includes('分析'));
+
+  // 词条自带的雅思 key 释义和核心义项有重叠时，也标成考点。issue 的核心数据本身没有 key。
+  store = {}; loads = []; audios = [];
+  store['foxVocab.v2'] = JSON.stringify({
+    v: 2, bookId: 'ielts-toefl-core', settings: { dailyNew: 20, autoPlay: false },
+    books: {
+      'ielts-toefl-core': { cards: {}, sentences: {}, today: [] },
+      ielts: { cards: {}, sentences: {}, today: ['issue'] }
+    },
+    customBooks: [], days: {}, studyDays: [],
+    fox: { food: 0, xp: 0, hunger: 80, lastCheck: '2026-11-27', fed: 0, name: '小狗' }
+  });
+  w = await boot();
+  const origRegister = w.__registerBook;
+  w.__registerBook = function (b) {
+    origRegister(b);
+    if (!b || b.id !== 'ielts') return;
+    const issue = (b.words || []).find(x => String(x.word).toLowerCase() === 'issue');
+    if (issue) issue.senses = [{ pos: 'n.', gloss: '问题', key: true }, { pos: 'n.', gloss: '后果', key: false }];
+  };
+  w.__state().bookId = 'ielts';
+  await w.__go('learn');
+  passFollow(w);
+  q(w, '#show').click();
+  assert.strictEqual(q(w, '#reveal .core-sense.is-key .core-gloss').textContent, '问题；议题');
+  assert.strictEqual(q(w, '#reveal .core-key').textContent, '考试重点');
+  assert.strictEqual(w.document.querySelectorAll('#reveal .is-key').length, 1);
 
   console.log('UI tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

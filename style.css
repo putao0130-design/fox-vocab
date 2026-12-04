@@ -6,7 +6,7 @@
 @font-face{font-family:"LXGW WenKai";font-style:normal;font-weight:500;font-display:swap;src:url("assets/fonts/lxgw-wenkai-medium.woff2?v=32") format("woff2")}
 @font-face{font-family:"霞鶩文楷";font-style:normal;font-weight:400;font-display:swap;src:url("assets/fonts/lxgw-wenkai-regular.woff2?v=32") format("woff2")}
 @font-face{font-family:"霞鶩文楷";font-style:normal;font-weight:500;font-display:swap;src:url("assets/fonts/lxgw-wenkai-medium.woff2?v=32") format("woff2")}
-:root{--color-primary:#4B423E;--color-secondary:#A27650;--color-bg:#FFFCF7;--color-surface:#F7F3EE;--color-accent:#F0BB51;--color-accent-pressed:#A36D43;--color-ink:#1A1210;--color-muted:#E8E0D6;--color-shadow:#3C3030;--color-tan-deep:#8C5C3C;--radius-card:22px;--radius-button:18px;
+:root{--color-primary:#4B423E;--color-secondary:#A27650;--color-bg:#FFFCF7;--color-surface:#F7F3EE;--color-accent:#F0BB51;--color-accent-soft:#FBEBCB;--color-key:#FF0000;--color-key-soft:#FFECEC;--color-accent-pressed:#A36D43;--color-ink:#1A1210;--color-muted:#E8E0D6;--color-line:#E8E0D6;--color-shadow:#3C3030;--color-tan-deep:#8C5C3C;--radius-card:22px;--radius-button:18px;
   --bg:var(--color-bg);--bg2:var(--color-surface);--card:var(--color-surface);--ink:var(--color-ink);--mute:#7A6E66;--line:var(--color-muted);--acc:var(--color-secondary);--acc2:var(--color-accent);--accs:#F3E6D8;--ok:#5E7D62;--oks:#E7F0E4;--bad:#8C5C3C;--bads:#F6EBE3;--blue:var(--color-primary);--sh:0 2px 8px rgba(26,18,16,.08);--r:var(--radius-card);
   font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","HarmonyOS Sans","MiSans","Microsoft YaHei","Noto Sans CJK SC",sans-serif;color-scheme:light;background:var(--color-bg)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -322,3 +322,46 @@ textarea{margin-top:12px;resize:vertical}
 #dv-splash .dv-splash-skip:hover{background:#A27650}
 #dv-splash .dv-splash-skip:active{background:#A27650;transform:scale(.97)}
 #dv-splash .dv-splash-skip:focus-visible{outline:3px solid #F0BB51;outline-offset:2px}
+
+/* 核心含义 · 小剧场：小狗说画面，义项是一格一格的分镜 */
+.core{margin:14px 0 16px;padding:0 0 16px;background:transparent;border:0;border-bottom:1px solid var(--color-line);text-align:left}
+.qcard.ielts-freq .core{border-bottom-color:rgba(162,118,80,.25)}
+.core-head{display:flex;align-items:center;gap:6px;margin:0 0 10px}
+.core-emoji{font-size:16px;line-height:1}
+.core-label{font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:14px;line-height:1.4;color:var(--color-secondary)}
+.core-narrator{display:flex;align-items:flex-end;gap:12px}
+.core-narrator img{height:64px;width:auto;flex:none;display:block}
+.core-scene{position:relative;flex:1;min-width:0;margin:0;min-height:64px;padding:12px 14px;background:#fff;border:2px solid var(--color-accent);border-radius:18px;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:17px;line-height:1.55;color:var(--color-primary)}
+.core-scene:before{content:"";position:absolute;left:-12px;bottom:16px;border-width:7px 12px 7px 0;border-style:solid;border-color:transparent var(--color-accent) transparent transparent}
+.core-scene:after{content:"";position:absolute;left:-8px;bottom:18px;border-width:5px 9px 5px 0;border-style:solid;border-color:transparent #fff transparent transparent}
+.core-senses{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+.core-senses.is-stack{grid-template-columns:1fr}
+.core-sense{margin:0;padding:12px;background:var(--color-bg);border:1px solid var(--color-line);border-radius:14px}
+.core-sense:last-child:nth-child(odd){grid-column:1 / -1}
+.core-senses.is-stack .core-sense{grid-column:auto}
+.core-gloss-row{display:flex;align-items:flex-start;gap:6px}
+.core-gloss-row .tag{flex:none;margin-top:3px}
+.core-gloss{flex:1;min-width:0;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:17px;line-height:1.45;color:var(--color-ink)}
+.core-gloss-part{display:inline-block}
+.core-tick{display:block;width:18px;height:2px;margin:6px 0;background:var(--color-accent);border-radius:1px}
+.core-line{margin:0;padding:0;border:0;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:400;font-size:13px;line-height:1.5;color:#7A6E66}
+.core-sense.is-key{background:var(--color-key-soft);border:2px solid var(--color-key)}
+.core-sense.is-key .core-gloss{color:var(--color-key);font-weight:700}
+.core-key{display:inline-flex;align-items:center;height:20px;margin-top:6px;padding:0 6px;border-radius:10px;background:var(--color-key);color:#fff;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:12px;line-height:20px;white-space:nowrap}
+.core-root{margin:14px 0 0;padding:0;border:0}
+.core-root-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
+.core-root-pill{display:inline-block;padding:3px 7px;border-radius:11px;background:var(--color-primary);color:var(--color-accent);font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:12px;line-height:1.2}
+.core-morph{font-family:"Nunito",sans-serif;font-weight:800;font-size:16px;line-height:1.2;color:var(--color-secondary)}
+.core-root-gloss{font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:400;font-size:14px;line-height:1.5;color:var(--color-primary)}
+.core-cognates{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.core-homo{font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:400;font-size:13px;line-height:1.4;color:#7A6E66}
+.core-chip{display:inline-block;padding:5px 10px;border:1px solid var(--color-line);border-radius:14px;background:var(--color-surface);color:var(--color-primary);font-family:"Nunito",sans-serif;font-weight:600;font-size:14px;line-height:1.2}
+.core-confuse{margin:12px 0 0}
+.core-confuse summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:9px 12px;border:1px solid var(--color-line);border-radius:12px;background:var(--color-surface);color:var(--color-secondary);font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:14px;line-height:1.4;cursor:pointer;list-style:none}
+.core-confuse summary::-webkit-details-marker{display:none}
+.core-confuse summary::marker{content:""}
+.core-chevron{flex:none;width:8px;height:8px;margin-right:4px;border-right:2px solid var(--color-secondary);border-bottom:2px solid var(--color-secondary);transform:rotate(-45deg);transition:transform .2s}
+.core-confuse[open] .core-chevron{transform:rotate(45deg)}
+.core-confuse ul{list-style:none;margin:8px 0 0;padding:0}
+.core-confuse li{margin:8px 0 0;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:400;font-size:14px;line-height:1.5;color:#7A6E66}
+.core-confuse li b{margin-right:8px;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:17px;color:var(--color-ink)}
