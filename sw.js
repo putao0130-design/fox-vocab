@@ -1,10 +1,12 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is v=55: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js tries unmuted playback first then muted fallback; object-fit contain letterbox; mp4s are not precached and bypass the SW). Official Pages is at v=55 / dog-verb-shell-v55. */
-const CACHE = 'dog-verb-shell-v55';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is v=56: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js tries unmuted playback first then muted fallback; object-fit contain letterbox; mp4s are not precached and bypass the SW). Dictionary shards under data/dict/ are not in SHELL; a hit is stored in dog-verb-dict-v1 at runtime. Official Pages is at v=56 / dog-verb-shell-v56. */
+const CACHE = 'dog-verb-shell-v56';
+const DICT_CACHE = 'dog-verb-dict-v1';
 const SHELL = [
   './index.html',
-  './style.css?v=36',
+  './style.css?v=37',
   './splash.js?v=2',
-  './app.js?v=49',
+  './dict-lookup.js?v=1',
+  './app.js?v=50',
   './core.js?v=36',
   './sync-wire.js?v=33',
   './sync-client.js?v=33',
@@ -70,7 +72,7 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && key !== DICT_CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', event => {
@@ -81,6 +83,27 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (event.request.destination === 'video' || url.pathname.indexOf('/assets/splash/') !== -1) return;
+  if (url.pathname.indexOf('/data/dict/') !== -1) {
+    event.respondWith(caches.open(DICT_CACHE).then(function (cache) {
+      return cache.match(event.request).then(function (hit) {
+        if (hit) return hit;
+        return fetch(event.request).then(function (res) {
+          if (res && res.ok && res.clone) {
+            var copy = res.clone();
+            return Promise.resolve(cache.put(event.request, copy)).catch(function () {}).then(function () { return res; });
+          }
+          return res;
+        }).catch(function () {
+          return cache.match(event.request).then(function (cached) {
+            return cached || new Response('', { status: 504, statusText: 'offline' });
+          });
+        });
+      });
+    }).catch(function () {
+      return new Response('', { status: 504, statusText: 'offline' });
+    }));
+    return;
+  }
   if (event.request.mode === 'navigate') {
     const network = fetch(event.request, { cache: 'no-cache' });
     network.then(function (res) {

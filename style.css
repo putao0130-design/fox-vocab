@@ -365,3 +365,22 @@ textarea{margin-top:12px;resize:vertical}
 .core-confuse ul{list-style:none;margin:8px 0 0;padding:0}
 .core-confuse li{margin:8px 0 0;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:400;font-size:14px;line-height:1.5;color:#7A6E66}
 .core-confuse li b{margin-right:8px;font-family:"LXGW WenKai","霞鶩文楷",serif;font-weight:500;font-size:17px;color:var(--color-ink)}
+/* 首页搜索。释义沿用学习卡的 .detail / .dmean，中文用霞鹜文楷。 */
+.lookup-page{display:flex;flex-direction:column}
+.lookup-top{display:flex;margin:0 0 8px}
+.lookup-bar{margin:0 0 14px}
+.lookup-field{display:flex;align-items:center;gap:8px;background:var(--color-bg);border:2px solid var(--color-muted);border-radius:var(--radius-button);padding:0 12px;box-shadow:var(--sh)}
+.lookup-field:focus-within{border-color:var(--color-secondary)}
+.lookup-ico{font-size:18px;line-height:1;flex:none}
+.lookup-field input[type=search]{flex:1;width:100%;min-width:0;border:0;background:transparent;padding:12px 0;box-shadow:none}
+.lookup-field input[type=search]:focus{border-color:transparent}
+.lookup-suggest{list-style:none;margin:8px 0 0;padding:6px;background:var(--color-surface);border:1px solid var(--color-muted);border-radius:var(--radius-card);box-shadow:var(--sh)}
+.lookup-suggest[hidden]{display:none}
+.lookup-suggest button{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:transparent;padding:8px 10px;min-height:44px;border-radius:12px}
+.lookup-suggest button b{font-family:"Nunito",sans-serif;font-size:18px;font-weight:800}
+.lookup-suggest .zh{font-family:"LXGW WenKai","霞鶩文楷",serif;color:var(--mute);font-size:15px;font-weight:400;line-height:1.35}
+.lookup-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.lookup-actions .lookup-ext{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border-radius:var(--radius-button);background:var(--color-bg);border:1.5px solid var(--color-secondary);color:var(--color-primary);font-weight:700;text-decoration:none}
+.lookup-card .detail{margin-top:0}
+.lookup-empty h2{margin-bottom:8px}
+.lookup-empty p{font-family:"LXGW WenKai","霞鶩文楷",serif;font-size:17px;line-height:1.45}
