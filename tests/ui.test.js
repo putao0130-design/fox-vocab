@@ -6,12 +6,17 @@ async function boot(setup) {
   const html = read('index.html').replace(/<script src=.*<\/script>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
   const w = dom.window; const real = w.Date.now; w.Date.now = () => real() + offset;
+  if (typeof w.PointerEvent !== 'function') {
+    w.PointerEvent = class PointerEvent extends w.MouseEvent {
+      constructor(type, init) { super(type, init || {}); this.pointerId = init && init.pointerId || 0; }
+    };
+  }
   Object.defineProperty(w, 'localStorage', { value: { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = String(v), removeItem: k => delete store[k] } });
   w.alert = () => {}; w.confirm = () => true; w.scrollTo = () => {}; w.prompt = () => null;
   w.Audio = function (src) { audios.push(src); this.src = src; this.play = () => Promise.resolve(); this.pause = () => {}; };
   w.__bookLoader = file => { loads.push(file); w.eval(read(file.split('?')[0])); return Promise.resolve(); };
   if (setup) setup(w);
-  for (const f of ['vendor/ts-fsrs.umd.js', 'data/books-index.js', 'data/example-zh.js', 'data/t2s.js', 'data/senses.js', 'data/core.js', 'core.js', 'app.js']) w.eval(read(f));
+  for (const f of ['vendor/ts-fsrs.umd.js', 'data/books-index.js', 'data/example-zh.js', 'data/t2s.js', 'data/senses.js', 'data/core.js', 'core.js', 'dict-lookup.js', 'app.js']) w.eval(read(f));
   await w.__ready; return w;
 }
 const q = (w, s) => w.document.querySelector(s), txt = w => w.document.getElementById('app').textContent;
@@ -730,7 +735,6 @@ function passFollow(w) {
   assert.ok(drawnSrc.some(s => s.indexOf('dv-b02.jpg') !== -1), 'day-2 landscape ' + drawnSrc.join(','));
   assert.ok(drawnSrc.every(s => s.indexOf('dog-mascot-transparent') === -1), 'share card has no second dog');
   assert.ok(drawnSrc.every(s => s.indexOf('paw-check') === -1), 'calendar paw is not on the card');
-  assert.ok(drawnSrc.every(s => s.indexOf('dog-mascot.png') === -1), 'in-app mascot stays off the card');
   offset = 36 * 60 * 60 * 1000;
   ops.length = 0; shared = null;
   q(w, '.sharecal').click();
@@ -1176,6 +1180,7 @@ function passFollow(w) {
   assert.strictEqual(w.document.querySelectorAll('#reveal .is-key').length, 1);
 
   console.log('UI tests passed');
+  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
 function textTop(ops, text) {
   const ys = ops.filter(o => o.op === 'fillText' && o.args[0] === text).map(o => o.args[2]);

@@ -2,7 +2,7 @@
 
 | 组件 | 用途 | 许可证 | 文件 |
 |---|---|---|---|
-| [ECDICT](https://github.com/skywind3000/ECDICT) © Linwei (skywind3000) | 词书单词、英式音标、中文释义、词性。雅思托福词书用其中的雅思/托福标签；雅思专项只收标签含 `ielts` 的词；考研英语的释义和音标也取自这里 | MIT | ECDICT-LICENSE.txt |
+| [ECDICT](https://github.com/skywind3000/ECDICT) © Linwei (skywind3000) | 词书单词、英式音标、中文释义、词性。雅思托福词书用其中的雅思/托福标签；雅思专项只收标签含 `ielts` 的词；考研英语的释义和音标也取自这里。首页搜索的离线词头索引（`data/dict/`，由 `tools/build-dict.py` 裁出有 collins、oxford、bnc、frq 或 tag 的单个词头）同样来自这里 | MIT | ECDICT-LICENSE.txt |
 | [KyleBing/english-vocabulary](https://github.com/KyleBing/english-vocabulary) © 2022-2026 KyleBing | 托福顺序词表 `json/6-托福-顺序.json`；考研顺序词表 `json/5-考研-顺序.json`（README 记 9602 条，词书按该顺序去重） | BSD-3-Clause | english-vocabulary-LICENSE.txt |
 | [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) v6.0.0 © Open Spaced Repetition | FSRS 记忆算法（vendor/ts-fsrs.umd.js） | MIT | ts-fsrs-LICENSE.txt |
 | [OpenCC](https://github.com/BYVoid/OpenCC) © OpenCC contributors | 在线释义的繁体转简体字符表（data/t2s.js，源自 TSCharacters） | Apache-2.0 | — |
@@ -20,7 +20,7 @@
 学习卡在「查看释义」之后展示的词根词缀来自 Etymoasis 的开放词数据（源自维基词典贡献者，CC BY-SA 4.0）。本项目收录的裁剪版数据与中文释义改编同样以 CC BY-SA 4.0 授权，见 `LICENSES/ETYMOASIS-LICENSE.txt`。署名示例：Etymoasis，数据来自维基词典贡献者，CC BY-SA 4.0。未使用 Etymoasis 网站自己的代码、设计和字体。对不上的词不显示切分，也不编造词根。
 
 发音音频在播放时从有道词典 (dict.youdao.com, type=1 英音) 在线获取，不随本项目分发。有道 jsonapi 对网页 Origin 返回 403，释义不从该接口读取。
-词书未收录的词，中文释义在查询时来自英文维基词典，不随本项目分发。
+首页搜索不请求词典网站。词书没有的词读 `data/dict/` 里的 ECDICT 裁剪索引（约 5.5 万个词头：单词、英式音标、词性、中文释义；MIT；按首字母分片，不放进壳缓存）。长按例句把生词加入今日学习时，本机词书没有的释义仍在查询时来自英文维基词典，不随本项目分发。
 原 359 个词的例句为本项目原创。
 
 ## KyleBing/english-vocabulary — BSD 3-Clause License

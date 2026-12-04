@@ -677,6 +677,96 @@ function applyDaysPatch(book) {
     }
     return null;
   }
+
+  // 首页搜索。词书命中优先（senses / affix / examples 更多的那条）；没有再查 data/dict 分片。
+  // 离线不发新请求：已打开的词书照常用，分片只读缓存，没有缓存就提示，不抛错。
+  const DICT_CACHE = 'dog-verb-dict-v1';
+  const dictShards = {};
+  const dictPending = {};
+  const SEARCH_BOOKS = {};
+  let lookupSeq = 0;
+  function isOffline() { return typeof navigator !== 'undefined' && navigator.onLine === false; }
+  async function cachedText(url) {
+    try {
+      if (typeof caches === 'undefined' || !caches.match) return null;
+      let hit = await caches.match(url);
+      if (!hit && String(url).indexOf('./') !== 0) hit = await caches.match('./' + String(url).replace(/^\.\//, ''));
+      if (!hit) return null;
+      return await hit.text();
+    } catch (e) { return null; }
+  }
+  async function bookFromCache(meta) {
+    if (!meta || !meta.file) return null;
+    const text = await cachedText(meta.file);
+    if (!text) return null;
+    const kept = !!LOADED[meta.id];
+    try { (new Function(text))(); } catch (e) { return null; }
+    const book = LOADED[meta.id] || (meta.id === 'ielts' ? ieltsBook : null);
+    if (book) SEARCH_BOOKS[meta.id] = book;
+    if (!kept && book && (!BOOK || BOOK.id !== meta.id)) {
+      if (meta.id === 'ielts') hideIeltsLookup();
+      else delete LOADED[meta.id];
+    }
+    return book || null;
+  }
+  function memoryLists() {
+    const lists = [], seen = new Set();
+    const add = list => { if (!list || seen.has(list)) return; seen.add(list); lists.push(list); };
+    try { if (BOOK) add(W()); } catch (e) {}
+    for (const c of S.customBooks || []) add(c && c.words);
+    for (const id in LOADED) { if (LOADED[id] && (!BOOK || id !== BOOK.id)) add(LOADED[id].words); }
+    return lists;
+  }
+  async function otherBookLists() {
+    const lists = [], offline = isOffline();
+    for (const meta of INDEX) {
+      if (!meta || !meta.id || (BOOK && meta.id === BOOK.id)) continue;
+      try {
+        let book = SEARCH_BOOKS[meta.id] || (LOADED[meta.id] || null);
+        if (!book && offline) book = await bookFromCache(meta);
+        if (!book && !offline) book = await shippedBook(meta.id);
+        if (book && book.words) { SEARCH_BOOKS[meta.id] = book; lists.push(book.words); }
+      } catch (e) { /* 某一本打不开不能挡住搜索 */ }
+    }
+    return lists;
+  }
+  function applyShard(text) {
+    const prev = window.__registerDictShard;
+    window.__registerDictShard = (id, rows) => { if (id && Array.isArray(rows)) dictShards[id] = rows; };
+    try { (new Function(text))(); } catch (e) { /* 坏掉的分片当成没加载 */ }
+    finally { window.__registerDictShard = prev; }
+  }
+  async function loadDictShard(letter) {
+    if (!/^[a-z]$/.test(letter)) return { rows: null, missing: false };
+    if (dictShards[letter]) return { rows: dictShards[letter], missing: false };
+    if (dictPending[letter]) return dictPending[letter];
+    const job = (async () => {
+      const url = 'data/dict/' + letter + '.js?v=1';
+      let text = null;
+      try { text = await cachedText(url); } catch (e) { text = null; }
+      if (!text && !isOffline()) {
+        try {
+          const res = await fetch(url);
+          if (res && res.ok && res.text) {
+            text = await res.text();
+            try {
+              if (text && typeof caches !== 'undefined' && caches.open) {
+                const cache = await caches.open(DICT_CACHE);
+                await cache.put(url, new Response(text, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } }));
+              }
+            } catch (e) {}
+          }
+        } catch (e) { text = null; }
+      }
+      if (!text) return { rows: null, missing: true };
+      applyShard(text);
+      return dictShards[letter] ? { rows: dictShards[letter], missing: false } : { rows: null, missing: true };
+    })().catch(() => ({ rows: null, missing: true }));
+    dictPending[letter] = job;
+    const clear = () => { if (dictPending[letter] === job) delete dictPending[letter]; };
+    job.then(clear, clear);
+    return job;
+  }
   function exampleZhRaw(sentence) {
     const table = window.EXAMPLE_ZH || {};
     return table[sentence] || '';
@@ -1026,7 +1116,7 @@ function applyDaysPatch(book) {
 
   // ---------- 视图 ----------
   const views = {};
-  const TAB_OF = { home: 'home', study: 'study', learn: 'study', review: 'study', preview: 'study', practice: 'practice', sentence: 'practice', pet: 'pet', me: 'me', words: 'me', settings: 'me', books: 'me', capture: 'home' };
+  const TAB_OF = { home: 'home', study: 'study', learn: 'study', review: 'study', preview: 'study', practice: 'practice', sentence: 'practice', pet: 'pet', me: 'me', words: 'me', settings: 'me', books: 'me', capture: 'home', lookup: 'home' };
   let navSeq = 0;
   function go(v, arg) {
     if (!(v in views)) v = 'home';
@@ -1616,6 +1706,136 @@ const SHARE_CARDS = [
   }
   window.__renderQuoteCard = dayKey => renderQuoteCard(dayKey || today());
 
+  function lookupBar(value) {
+    return `<form class="lookup-bar" id="lookup-bar" role="search"><label class="lookup-field"><span class="lookup-ico" aria-hidden="true">🔍</span><input id="lookup-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="搜索任意英文单词" value="${esc(value || '')}" aria-label="搜索任意英文单词" aria-autocomplete="list" aria-controls="lookup-suggest"></label><ul class="lookup-suggest" id="lookup-suggest" role="listbox" hidden></ul></form>`;
+  }
+  function openLookup(raw) {
+    const DL = window.DictLookup;
+    const word = DL ? DL.normWord(raw) : String(raw || '').trim().toLowerCase();
+    if (!word) return;
+    go('lookup', word);
+  }
+  function bindLookup() {
+    const DL = window.DictLookup;
+    const form = $app.querySelector('#lookup-bar');
+    const input = $app.querySelector('#lookup-q');
+    const list = $app.querySelector('#lookup-suggest');
+    if (!form || !input || !list) return;
+    let timer = 0, seq = 0;
+    const paint = async () => {
+      const my = ++seq;
+      let items = [];
+      try {
+        const q = input.value;
+        if (DL && DL.normWord(q).length >= 2) {
+          const letter = DL.shardKey(q);
+          let rows = null;
+          if (letter && dictShards[letter]) rows = dictShards[letter];
+          else if (letter) {
+            const loaded = await loadDictShard(letter);
+            if (my !== seq || !input.isConnected) return;
+            rows = loaded && loaded.rows;
+          }
+          items = DL.suggest(q, memoryLists(), rows, 8);
+        }
+      } catch (e) { items = []; }
+      if (my !== seq || !input.isConnected) return;
+      if (!items.length) { list.hidden = true; list.innerHTML = ''; return; }
+      list.hidden = false;
+      list.innerHTML = items.map(it => `<li role="option"><button type="button" data-w="${esc(it.word)}"><b>${esc(it.word)}</b><span class="zh">${esc(it.meaning)}</span></button></li>`).join('');
+    };
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; paint().catch(() => {}); }, 80); });
+    list.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('button[data-w]');
+      if (b) openLookup(b.getAttribute('data-w'));
+    });
+    form.addEventListener('submit', e => {
+      if (e && e.preventDefault) e.preventDefault();
+      const typed = DL ? DL.normWord(input.value) : '';
+      if (typed) openLookup(typed);
+    });
+  }
+  function detailHtml(w) {
+    try { return detail(w); }
+    catch (e) {
+      return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}</div><div class="dmean"><span class="tag">${esc(w.pos || '')}</span> ${esc(w.meaning || '')}</div></div>`;
+    }
+  }
+  function extLinks(word) {
+    const DL = window.DictLookup;
+    const slug = encodeURIComponent((DL ? DL.normWord(word) : String(word || '')).replace(/ /g, '-'));
+    const ox = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + slug;
+    const co = 'https://www.collinsdictionary.com/dictionary/english/' + slug;
+    return `<a class="lookup-ext" href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a><a class="lookup-ext" href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a>`;
+  }
+  function renderHit(entry, kind) {
+    const body = $app.querySelector('#lookup-body');
+    if (!body || !entry) return;
+    body.innerHTML = `<div class="card lookup-card">${detailHtml(entry)}<div class="lookup-actions"><button type="button" class="primary" id="lookup-add">加入生词本</button><button type="button" class="ghost" id="lookup-say">发音</button>${extLinks(entry.word)}</div>${kind === 'dict' ? '<p class="hint">来源：ECDICT（MIT）</p>' : ''}</div>`;
+    const say = body.querySelector('#lookup-say');
+    const add = body.querySelector('#lookup-add');
+    if (say) say.onclick = () => speak(entry.word);
+    if (add) add.onclick = () => {
+      let status = '';
+      try { status = commitAdd(entry) || ''; } catch (e) { status = ''; }
+      if (status === 'added' || status === 'queued') add.textContent = '已加入生词本';
+      else if (status === 'learned') add.textContent = '已经学过了';
+    };
+  }
+  function renderMiss(word, result) {
+    const body = $app.querySelector('#lookup-body');
+    if (!body) return;
+    const DL = window.DictLookup;
+    const hint = result && result.hint;
+    const note = DL ? DL.offlineNote(result) : '';
+    body.innerHTML = `<div class="card lookup-empty" id="lookup-miss"><h2>没有找到这个词</h2><p>词书和离线词库里都没有「${esc(word)}」。再看看拼写？</p>${hint ? `<button type="button" class="primary" id="lookup-hint">你是不是要找 ${esc(hint)}？</button>` : ''}${note ? `<p class="hint" id="lookup-offline">${esc(note)}</p>` : ''}</div>`;
+    const hb = body.querySelector('#lookup-hint');
+    if (hb) hb.onclick = () => openLookup(hint);
+  }
+  async function fillLookup(word, seq) {
+    const DL = window.DictLookup;
+    if (!DL || !word) {
+      const body = $app.querySelector('#lookup-body');
+      if (body) body.innerHTML = '<div class="card"><p class="hint">输入一个英文单词，词书里没有的也能查。</p></div>';
+      return;
+    }
+    let best = null;
+    try { best = DL.bestBookHit(word, memoryLists()); } catch (e) { best = null; }
+    if (best && seq === lookupSeq) renderHit(best, 'book');
+    else if (seq === lookupSeq) {
+      const body = $app.querySelector('#lookup-body');
+      if (body) body.innerHTML = '<div class="card"><p class="hint">正在查找…</p></div>';
+    }
+    try {
+      if (!(best && DL.richness(best) >= 7)) {
+        const more = await otherBookLists();
+        if (seq !== lookupSeq) return;
+        if (more && more.length) {
+          const again = DL.bestBookHit(word, memoryLists().concat(more));
+          if (again && (!best || DL.richness(again) > DL.richness(best))) {
+            const add = $app.querySelector('#lookup-add');
+            if (!add || add.textContent === '加入生词本') { best = again; renderHit(best, 'book'); }
+          }
+        }
+      }
+    } catch (e) {}
+    if (best || seq !== lookupSeq) return;
+    const letter = DL.shardKey(word);
+    let found = null;
+    try {
+      if (!letter) found = DL.lookup(word, memoryLists(), []);
+      else {
+        const loaded = await loadDictShard(letter);
+        if (seq !== lookupSeq) return;
+        found = DL.lookup(word, memoryLists(), loaded && loaded.rows);
+        if (found && !found.entry && loaded && loaded.missing) found.shardMissing = true;
+      }
+    } catch (e) { found = { kind: 'miss', entry: null, hint: null, shardMissing: true }; }
+    if (seq !== lookupSeq) return;
+    if (found && found.entry) renderHit(found.entry, found.kind === 'book' ? 'book' : 'dict');
+    else renderMiss(word, found || { entry: null, shardMissing: true, hint: null });
+  }
+
   views.home = function () {
     const d = dayStat(), total = W().length, m = masteredCount(), due = dueList().length;
     const st = C.streak(S.studyDays, today()), left = newLeftToday();
@@ -1626,6 +1846,7 @@ const SHARE_CARDS = [
     const cta = finished ? `<button class="cta done" onclick="__go('practice')">🎉 今日目标已完成 · 再练一会</button>`
       : `<button class="cta" id="start" onclick="__go('${due ? 'review' : 'learn'}')">开始今天的学习<small>${due ? `先复习 ${due} 个` : `学 ${left} 个新词`}</small></button>`;
     $app.innerHTML = `
+    ${lookupBar('')}
     <div class="topline"><div><div class="hello">${hello()} 👋</div><div class="muted">${esc(BOOK.name)} · ${total} 词</div></div><div class="streak ${st ? 'on' : ''}" title="连续打卡"><span class="flame">🔥</span><b>${st}</b><small>天</small></div></div>
     <div class="grid2">
     <div class="card hero">
@@ -1650,8 +1871,20 @@ const SHARE_CARDS = [
     ${calendarCard()}`;
     bindShare();
     bindHeroPet();
+    bindLookup();
     const addWord = $app.querySelector('#newword');
     if (addWord) addWord.onclick = () => go('capture');
+  };
+
+  views.lookup = function (raw) {
+    const DL = window.DictLookup;
+    const word = DL ? DL.normWord(raw || '') : '';
+    $app.innerHTML = `<div class="lookup-page"><div class="lookup-top"><button type="button" class="ghost sm" id="lookup-back">返回</button></div>${lookupBar(word)}<div id="lookup-body"></div></div>`;
+    const back = $app.querySelector('#lookup-back');
+    if (back) back.onclick = () => go('home');
+    bindLookup();
+    const seq = ++lookupSeq;
+    fillLookup(word, seq).catch(() => { if (seq === lookupSeq) renderMiss(word, { entry: null, shardMissing: true, hint: null }); });
   };
 
   views.capture = function () {
