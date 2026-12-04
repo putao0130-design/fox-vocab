@@ -195,13 +195,20 @@ function applyDaysPatch(book) {
     speakTimers.push(id);
     return id;
   }
-  // 硬中止：仅 pause 挡不住「play 仍在 pending / 有道还在拉」的晚到开播（今日回顾 T6）。
+  // 硬中止：pause + clear src + load（保留 b06d795 abort）。另清 1.2s TTS 监视定时器。
+  // 仅 pause 挡不住「play 仍在 pending / 有道还在拉」的晚到开播（今日回顾 T6）。
   function killAudioEl(a) {
     if (!a) return;
     try { a.onended = null; a.onerror = null; } catch (e) { /* ignore */ }
+    if (a._dvWatch != null) {
+      clearTimeout(a._dvWatch);
+      const i = speakTimers.indexOf(a._dvWatch);
+      if (i >= 0) speakTimers.splice(i, 1);
+      a._dvWatch = null;
+    }
     try { a.pause(); } catch (e) { /* ignore */ }
     try {
-      a.removeAttribute('src');
+      if (typeof a.removeAttribute === 'function') a.removeAttribute('src');
       a.src = '';
       if (typeof a.load === 'function') a.load();
     } catch (e) { /* ignore */ }
@@ -231,27 +238,59 @@ function applyDaysPatch(book) {
       if (lastAudio) killAudioEl(lastAudio);
       const a = new Audio(C.audioUrl(word)); lastAudio = a; liveAudios.add(a); let fell = false;
       const stale = () => gen !== speakGen || lastAudio !== a;
+      const clearWatch = () => {
+        if (a._dvWatch != null) {
+          clearTimeout(a._dvWatch);
+          const i = speakTimers.indexOf(a._dvWatch);
+          if (i >= 0) speakTimers.splice(i, 1);
+          a._dvWatch = null;
+        }
+      };
       const done = () => {
         if (stale()) { killAudioEl(a); return; }
+        clearWatch();
         liveAudios.delete(a);
         if (typeof then === 'function') then();
       };
       const fb = () => {
         if (fell || stale()) { killAudioEl(a); return; }
         fell = true;
+        clearWatch();
         liveAudios.delete(a);
+        // 卸掉 mp3，避免晚到的 play 与 TTS 叠播（同 killAudioEl：pause + clear src + load）。
+        try { a.onended = null; a.onerror = null; } catch (e) { /* ignore */ }
+        try { a.pause(); } catch (e) { /* ignore */ }
+        try {
+          if (typeof a.removeAttribute === 'function') a.removeAttribute('src');
+          a.src = '';
+          if (typeof a.load === 'function') a.load();
+        } catch (e) { /* ignore */ }
         const ok = tts(word);
         if (typeof then === 'function') queueSpeak(then, ok ? 1100 : 0);
       };
       a.onerror = fb;
       a.onended = done;
+      a.addEventListener('loadedmetadata', () => {
+        if (fell || stale()) { killAudioEl(a); return; }
+        const d = a.duration;
+        if (!Number.isFinite(d) || !(d >= 0.3)) fb();
+      });
       // 晚到的 playing：stop 之后才真正开播时立刻杀掉。
-      a.addEventListener('playing', () => { if (stale()) killAudioEl(a); });
+      a.addEventListener('playing', () => { if (stale() || fell) killAudioEl(a); });
+      // 1.2s 仍 paused → TTS（听音默写偶发有道挂起）。stopSpeech/killAudioEl 会清掉此定时器。
+      a._dvWatch = setTimeout(() => {
+        const i = speakTimers.indexOf(a._dvWatch);
+        if (i >= 0) speakTimers.splice(i, 1);
+        a._dvWatch = null;
+        if (fell || stale()) { killAudioEl(a); return; }
+        if (a.paused) fb();
+      }, 1200);
+      speakTimers.push(a._dvWatch);
       const p = a.play();
       if (p && p.then) {
-        p.then(() => { if (stale()) killAudioEl(a); }).catch(err => {
+        p.then(() => { if (stale() || fell) killAudioEl(a); }).catch(err => {
           if (err && err.name === 'AbortError') return;
-          if (stale()) { killAudioEl(a); return; }
+          if (stale() || fell) { killAudioEl(a); return; }
           fb();
         });
       }

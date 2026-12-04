@@ -19,15 +19,22 @@ async function boot(setup) {
   w.alert = () => {}; w.confirm = () => true; w.scrollTo = () => {}; w.prompt = () => null;
   w.Audio = function (src) {
     audios.push(src);
+    const self = this;
     this.src = src;
-    this._paused = false;
+    this._paused = true;
+    this.muted = false;
+    this.volume = 1;
+    this.duration = NaN;
+    Object.defineProperty(this, 'paused', { configurable: true, get() { return self._paused; } });
     this.play = () => {
-      this._paused = false;
-      const self = this;
+      self._paused = false;
       Promise.resolve().then(() => { if (!self._paused && typeof self.onended === 'function') self.onended(); });
       return Promise.resolve();
     };
-    this.pause = () => { this._paused = true; };
+    this.pause = () => { self._paused = true; };
+    this.load = () => {};
+    this.removeAttribute = (n) => { if (n === 'src') self.src = ''; };
+    this.addEventListener = () => {};
   };
   w.__bookLoader = file => { loads.push(file); w.eval(read(file.split('?')[0])); return Promise.resolve(); };
   if (setup) setup(w);
@@ -1353,6 +1360,146 @@ function passFollow(w) {
   assert.ok(pauseCount > pausesBefore, 'entering silent type pauses leftover Audio');
   assert.strictEqual(audios.length, afterW2m, 'silent type does not start a new Youdao request');
   w.Audio = PrevAudio;
+
+  // ---- TTS fallback (intermittent 听音默写 silence) + watch cleared by stopSpeech ----
+  {
+    const spoken = [];
+    const RealUtter = w.SpeechSynthesisUtterance || function (text) { this.text = text; this.lang = ''; this.rate = 1; this.voice = null; };
+    w.SpeechSynthesisUtterance = function (text) { const u = new RealUtter(text); spoken.push(u); return u; };
+    if (!w.speechSynthesis) {
+      w.speechSynthesis = { cancel() {}, speak() {}, getVoices() { return []; } };
+    } else {
+      w.speechSynthesis.cancel = () => {};
+      w.speechSynthesis.speak = () => {};
+      w.speechSynthesis.getVoices = () => [];
+    }
+    const makeStuckAudio = (opts) => {
+      const Prev = w.Audio;
+      const inst = [];
+      w.Audio = function (src) {
+        audios.push(src);
+        const self = this;
+        inst.push(self);
+        this.src = src;
+        this._paused = true;
+        this.muted = false;
+        this.volume = 1;
+        this.duration = opts.duration;
+        Object.defineProperty(this, 'paused', { configurable: true, get() { return self._paused; } });
+        this.play = () => {
+          if (opts.playReject) return Promise.reject(opts.playReject);
+          if (opts.playNever) return new Promise(() => {});
+          // stay paused (simulate hang) unless opts.playOk
+          if (opts.playOk) { self._paused = false; return Promise.resolve(); }
+          return new Promise(() => {});
+        };
+        this.pause = () => { self._paused = true; };
+        this.load = () => { self._loaded = (self._loaded || 0) + 1; };
+        this.removeAttribute = (n) => { if (n === 'src') self.src = ''; };
+        this._listeners = {};
+        this.addEventListener = (type, fn) => { (self._listeners[type] = self._listeners[type] || []).push(fn); };
+        this._fire = (type) => { (self._listeners[type] || []).forEach(fn => fn()); };
+        setTimeout(() => { if (typeof self.onerror === 'function' && opts.fireError) self.onerror(); }, 0);
+        setTimeout(() => { if (opts.fireMeta) self._fire('loadedmetadata'); }, 0);
+      };
+      return { Prev, inst };
+    };
+
+    // 1.2s still paused → TTS once
+    spoken.length = 0; audios = [];
+    let h = makeStuckAudio({ duration: 1.5, playNever: true });
+    w.__speak('listen');
+    await new Promise(r => setTimeout(r, 1300));
+    assert.strictEqual(spoken.length, 1, '1.2s paused triggers TTS');
+    assert.strictEqual(spoken[0].lang, 'en-GB');
+    assert.strictEqual(spoken[0].rate, 0.9);
+    w.Audio = h.Prev;
+
+    // short / non-finite duration → TTS
+    spoken.length = 0; audios = [];
+    h = makeStuckAudio({ duration: 0.1, playOk: true, fireMeta: true });
+    w.__speak('shorty');
+    await new Promise(r => setTimeout(r, 30));
+    h.inst[0]._fire('loadedmetadata');
+    await new Promise(r => setTimeout(r, 30));
+    assert.ok(spoken.length >= 1, 'short duration triggers TTS');
+    w.Audio = h.Prev;
+
+    spoken.length = 0; audios = [];
+    h = makeStuckAudio({ duration: NaN, playOk: true, fireMeta: true });
+    w.__speak('nan');
+    await new Promise(r => setTimeout(r, 30));
+    h.inst[0]._fire('loadedmetadata');
+    await new Promise(r => setTimeout(r, 30));
+    assert.ok(spoken.length >= 1, 'non-finite duration triggers TTS');
+    w.Audio = h.Prev;
+
+    // onerror → TTS
+    spoken.length = 0; audios = [];
+    h = makeStuckAudio({ duration: 1, playNever: true, fireError: true });
+    w.__speak('err');
+    await new Promise(r => setTimeout(r, 40));
+    assert.strictEqual(spoken.length, 1, 'onerror triggers TTS once');
+    // fell: second error must not double TTS
+    if (typeof h.inst[0].onerror === 'function') h.inst[0].onerror();
+    assert.strictEqual(spoken.length, 1, 'fell prevents double TTS');
+    w.Audio = h.Prev;
+
+    // play().catch → TTS
+    spoken.length = 0; audios = [];
+    const boom = new Error('play failed'); boom.name = 'NotAllowedError';
+    h = makeStuckAudio({ duration: 1, playReject: boom });
+    w.__speak('reject');
+    await new Promise(r => setTimeout(r, 40));
+    assert.strictEqual(spoken.length, 1, 'play().catch triggers TTS');
+    w.Audio = h.Prev;
+
+    // stale speakGen after stopSpeech must not start TTS (1.2s watch cleared)
+    spoken.length = 0; audios = [];
+    h = makeStuckAudio({ duration: 1.5, playNever: true });
+    w.__speak('stale');
+    w.__stopSpeech();
+    await new Promise(r => setTimeout(r, 1300));
+    assert.strictEqual(spoken.length, 0, 'stopSpeech clears 1.2s watch; no late TTS');
+    assert.ok(h.inst.every(a => !a.src), 'killAudioEl cleared src');
+    w.Audio = h.Prev;
+
+    // first-seen triple queue not broken by a fallback on play 1
+    spoken.length = 0; audios = [];
+    let playN = 0;
+    const PrevA = w.Audio;
+    w.Audio = function (src) {
+      audios.push(src);
+      const self = this;
+      this.src = src;
+      this._paused = true;
+      this.muted = false; this.volume = 1; this.duration = 1.2;
+      Object.defineProperty(this, 'paused', { configurable: true, get() { return self._paused; } });
+      this.play = () => {
+        playN++;
+        if (playN === 1) {
+          // first play hangs paused → TTS fallback should queue play 2 via then
+          return new Promise(() => {});
+        }
+        self._paused = false;
+        Promise.resolve().then(() => { if (typeof self.onended === 'function') self.onended(); });
+        return Promise.resolve();
+      };
+      this.pause = () => { self._paused = true; };
+      this.load = () => {};
+      this.removeAttribute = (n) => { if (n === 'src') self.src = ''; };
+      this.addEventListener = () => {};
+    };
+    // drive speakTimes(3) via __speak chaining manually like speakTimes
+    let left = 3;
+    const one = () => { left--; w.__speak('analyse', left > 0 ? one : null); };
+    one();
+    await new Promise(r => setTimeout(r, 1400)); // allow 1.2s fallback + chained plays
+    await new Promise(r => setTimeout(r, 1300));
+    assert.ok(audios.filter(u => /audio=analyse/.test(u)).length >= 3, 'triple still reaches 3 Audio attempts after fallback, got ' + audios.length);
+    assert.ok(spoken.length >= 1, 'fallback fired for hung first play');
+    w.Audio = PrevA;
+  }
 
   // Apostrophe headword: data-speak path still works via delegation.
   audios = [];
