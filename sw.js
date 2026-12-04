@@ -1,8 +1,9 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is v=52: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes. Official Pages is at v=52 / dog-verb-shell-v52. */
-const CACHE = 'dog-verb-shell-v52';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is v=53: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js, mp4s are not precached and bypass the SW). Official Pages is at v=53 / dog-verb-shell-v53. */
+const CACHE = 'dog-verb-shell-v53';
 const SHELL = [
   './index.html',
-  './style.css?v=33',
+  './style.css?v=34',
+  './splash.js?v=1',
   './app.js?v=48',
   './core.js?v=35',
   './sync-wire.js?v=33',
@@ -78,6 +79,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(event.request));
     return;
   }
+  if (event.request.destination === 'video' || url.pathname.indexOf('/assets/splash/') !== -1) return;
   if (event.request.mode === 'navigate') {
     const network = fetch(event.request, { cache: 'no-cache' });
     network.then(function (res) {
