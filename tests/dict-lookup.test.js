@@ -91,7 +91,7 @@ assert.ok(appJs.includes('加入生词本') && appJs.includes('oxfordlearnersdic
 assert.ok(appJs.includes('offlineNote') && appJs.includes("const DICT_CACHE = 'dog-verb-dict-v1'"));
 assert.ok(appJs.includes('function coreBlock') && appJs.includes('coreBlock(w)'), 'search results go through detail(), which includes the core block');
 assert.ok(html.indexOf('splash.js?v=2') > html.indexOf('<body>') && html.indexOf('splash.js?v=2') < html.indexOf('<nav id="nav"'));
-assert.ok(html.indexOf('dict-lookup.js?v=1') < html.indexOf('app.js?v=51'));
+assert.ok(html.indexOf('dict-lookup.js?v=1') < html.indexOf('app.js?v=52'));
 const shell = sw.slice(sw.indexOf('const SHELL'), sw.indexOf('self.addEventListener'));
 assert.ok(!shell.includes('data/dict'), 'dict shards are not precached');
 assert.ok(sw.includes("const DICT_CACHE = 'dog-verb-dict-v1'"));
