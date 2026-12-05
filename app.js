@@ -2450,16 +2450,20 @@ const SHARE_CARDS = [
     (n.body || []).forEach(function (para) {
       const p = document.createElement('p');
       p.style.cssText = 'font-size:13px;line-height:1.6;color:#4B423E;margin:0 0 6px';
-      const item = /^N([1-5])/.exec(para);
-      const raw = item ? para.slice(2) : para;
+      const item = /^([NF])([0-9]+)/.exec(para);
+      const raw = item ? para.slice(item[0].length) : para;
       if (item) p.style.cssText += ';padding-left:14px;text-indent:-14px';
       let html = esc(raw);
-      if (raw.indexOf('V6.0') !== -1) html = html.replace(/V6\.0/g, '<b>V6.0</b>');
+      html = html.replace(/V\d+\.\d+/g, m => '<b>' + m + '</b>');
       if (mail && para.indexOf(mail) !== -1) {
         const safe = esc(mail);
         html = html.replace(safe, '<a href="mailto:' + safe + '" style="color:#A27650;text-decoration:none;border-bottom:1px solid #A27650">' + safe + '</a>');
       }
-      if (item) html = '<b style="color:#A27650">' + item[1] + ':</b> ' + html;
+      if (item) {
+        const label = item[1] + item[2];
+        const color = item[1] === 'F' ? '#9A8F87' : '#A27650';
+        html = '<b style="color:' + color + '">' + label + ':</b> ' + html;
+      }
       p.innerHTML = html;
       card.appendChild(p);
     });
