@@ -1678,6 +1678,18 @@ const SHARE_CARDS = [
   function blobDataUrl(blob) {
     return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
   }
+  // 仅触摸粗指针设备走系统分享；桌面一律页内预览+保存图片。
+  function nativeShareAvailable(payload) {
+    try {
+      if (!navigator.share || typeof navigator.canShare !== 'function') return false;
+      if (!navigator.canShare(payload)) return false;
+    } catch (e) { return false; }
+    try {
+      if (!window.matchMedia || !window.matchMedia('(pointer: coarse)').matches) return false;
+    } catch (e) { return false; }
+    return true;
+  }
+  window.__nativeShareAvailable = nativeShareAvailable;
   let sharing = false;
   async function shareQuote() {
     if (sharing) return;
@@ -1690,9 +1702,17 @@ const SHARE_CARDS = [
       const filename = 'dog-verb-' + dayKey + '.png';
       const file = new File([blob], filename, { type: 'image/png' });
       const payload = { files: [file], title: 'Dog Verb · 每日金句', text: quote.zh + ' ' + quote.source };
-      if (navigator.canShare && navigator.canShare(payload)) {
-        try { await navigator.share(payload); return; }
-        catch (e) { if (e && e.name === 'AbortError') return; }
+      if (nativeShareAvailable(payload)) {
+        try {
+          await Promise.race([
+            navigator.share(payload),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('share-timeout')), 8000))
+          ]);
+          return;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return;
+          // timeout / other failure → fall through to in-page sheet
+        }
       }
       showShareSheet(await blobDataUrl(blob), filename);
     } catch (e) { alert('生成金句卡片失败，请重试'); }
