@@ -707,17 +707,29 @@ function passFollow(w) {
   let shared = null;
   Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: p => !!(p && p.files && p.files[0]) });
   Object.defineProperty(w.navigator, 'share', { configurable: true, value: p => { shared = p; return Promise.resolve(); } });
+  // Desktop (fine pointer): always in-page sheet even when canShare would succeed.
+  w.matchMedia = q => ({ matches: String(q).includes('pointer: coarse') ? false : /max-width:\s*759/.test(String(q)), addEventListener() {}, removeEventListener() {} });
+  assert.strictEqual(w.__nativeShareAvailable({ files: [new w.File(['x'], 't.png', { type: 'image/png' })] }), false, 'fine pointer refuses native share');
   // 竖版 30 天卡组按打卡天数取卡，不按日历金句。两天打卡落到第 2 张。
   const cardEn = 'Get busy living, or get busy dying.';
   const cardZh = '要么忙着活下去，要么忙着去死。';
   q(w, '.sharecal').click();
   await new Promise(r => setTimeout(r, 250));
   assert.ok(canvases.some(c => c.width === 2160 && c.height === 3240), 'portrait card ' + canvases.map(c => c.width + 'x' + c.height).join(','));
+  assert.ok(!shared, 'desktop does not call navigator.share');
+  assert.ok(q(w, '#sharesheet'), 'desktop opens in-page share sheet');
+  q(w, '#shareclose').click(); assert.ok(!q(w, '#sharesheet'));
+  // Touch coarse + canShare → native share path.
+  w.matchMedia = q => ({ matches: String(q).includes('pointer: coarse') ? true : /max-width:\s*759/.test(String(q)), addEventListener() {}, removeEventListener() {} });
+  assert.strictEqual(w.__nativeShareAvailable({ files: [new w.File(['x'], 't.png', { type: 'image/png' })] }), true, 'coarse + canShare allows native');
+  shared = null;
+  q(w, '.sharecal').click();
+  await new Promise(r => setTimeout(r, 250));
   assert.ok(shared && shared.files[0].type === 'image/png', 'share file');
   assert.ok(shared.files[0].name.indexOf(dayKey) !== -1, shared.files[0].name);
   assert.ok(shared.text.indexOf(cardZh) !== -1 && shared.text.indexOf('肖申克') !== -1, shared.text);
   assert.ok(shared.text.indexOf('连续打卡') === -1, 'share text is the quote');
-  assert.ok(!q(w, '#sharesheet'), 'sheet stays hidden when share works');
+  assert.ok(!q(w, '#sharesheet'), 'sheet stays hidden when native share works');
   assert.ok(q(w, '.cal') && txt(w).includes('近 28 天打卡'), 'calendar still in the app');
   assert.ok(!txt(w).includes(cardEn), 'quote is on the image, not the calendar');
   const texts = ops.filter(o => o.op === 'fillText').map(o => String(o.args[0]));
@@ -749,13 +761,26 @@ function passFollow(w) {
   Object.defineProperty(w.navigator, 'share', { configurable: true, value: () => { const e = new Error('abort'); e.name = 'AbortError'; return Promise.reject(e); } });
   q(w, '.sharecal').click(); await new Promise(r => setTimeout(r, 250));
   assert.ok(!q(w, '#sharesheet'), 'cancel does not open the sheet');
+  assert.strictEqual(q(w, '.sharecal').disabled, false, 'AbortError does not stick the share button');
+  Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: p => !!(p && p.files && p.files[0]) });
+  Object.defineProperty(w.navigator, 'share', { configurable: true, value: () => Promise.reject(new Error('share-failed')) });
+  q(w, '.sharecal').click(); await new Promise(r => setTimeout(r, 250));
+  assert.ok(q(w, '#sharesheet'), 'non-abort native failure opens sheet');
+  assert.strictEqual(q(w, '.sharecal').disabled, false, 'failure path clears sharing lock');
+  q(w, '#shareclose').click();
   Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: () => false });
+  assert.strictEqual(w.__nativeShareAvailable({ files: [new w.File(['x'], 't.png', { type: 'image/png' })] }), false, 'canShare false → no native');
   q(w, '.sharecal').click(); await new Promise(r => setTimeout(r, 250));
   const preview = q(w, '#sharesheet img');
   assert.ok(preview && preview.getAttribute('src').indexOf('data:image/png') === 0, 'long-press image');
   assert.ok(q(w, '[aria-label="转发每日金句"]'));
   assert.strictEqual(q(w, '#sharesave').textContent, '保存图片');
   q(w, '#shareclose').click(); assert.ok(!q(w, '#sharesheet'));
+  Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: undefined });
+  assert.strictEqual(w.__nativeShareAvailable({ files: [new w.File(['x'], 't.png', { type: 'image/png' })] }), false);
+  Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: () => { throw new Error('boom'); } });
+  assert.strictEqual(w.__nativeShareAvailable({ files: [new w.File(['x'], 't.png', { type: 'image/png' })] }), false, 'canShare throw → false');
+  Object.defineProperty(w.navigator, 'canShare', { configurable: true, value: () => false });
 
   // 完成数读当天 days.new / days.review。7 不是每日目标 20，4 不是待复习 11，也不是 4+11。
   const dueWords = ['analyse', 'approach', 'area', 'assess', 'assume', 'authority', 'available', 'benefit', 'concept', 'consist', 'context'];
