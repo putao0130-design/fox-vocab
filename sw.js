@@ -1,12 +1,12 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is dog-verb-shell-v58: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js tries unmuted playback first then muted fallback; object-fit contain letterbox; mp4s are not precached and bypass the SW). Dictionary shards under data/dict/ are not in SHELL; a hit is stored in dog-verb-dict-v1 at runtime. Desktop share uses in-page sheet unless coarse pointer + canShare. V7.0 in-app notice covers already-live splash/search/core-senses + desktop share image fix. */
-const CACHE = 'dog-verb-shell-v58';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is dog-verb-shell-v59: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js tries unmuted playback first then muted fallback; object-fit contain letterbox; mp4s are not precached and bypass the SW). Dictionary shards under data/dict/ are not in SHELL; a hit is stored in dog-verb-dict-v1 at runtime. Desktop share uses in-page sheet unless coarse pointer + canShare. V7.0 in-app notice covers already-live splash/search/core-senses + desktop share image fix. Audio: stop leftover speech on silent questions; first-seen learn card plays UK audio three times; stopSpeech aborts in-flight play via pause/src clear/load + generation guard; TTS fallback if mp3 stays paused 1.2s or is short/error. */
+const CACHE = 'dog-verb-shell-v59';
 const DICT_CACHE = 'dog-verb-dict-v1';
 const SHELL = [
   './index.html',
   './style.css?v=37',
   './splash.js?v=2',
   './dict-lookup.js?v=1',
-  './app.js?v=52',
+  './app.js?v=53',
   './core.js?v=36',
   './sync-wire.js?v=33',
   './sync-client.js?v=33',
