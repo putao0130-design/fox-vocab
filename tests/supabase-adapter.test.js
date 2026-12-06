@@ -192,6 +192,8 @@ async function runProtocol(db) {
   assert.ok(config.includes(PROJECT_URL));
   assert.ok(!/service_role\s*[:=]\s*['\"]/i.test(config));
   assert.ok(html.includes('sync-config.js?v=33'));
+  assert.ok(fs.readFileSync(path.join(ROOT, 'supabase/functions/dogverb-sync/actions.js'), 'utf8').includes('refreshGraceMs'));
+  assert.ok(html.includes('sync-app.js?v=43') && html.includes('sync-client.js?v=34') && html.includes('sw.js?v=51'));
   assert.ok(!html.includes('cloudbase'));
 
   let calls = 0;
@@ -238,6 +240,36 @@ async function runProtocol(db) {
   const made = await transport.createSpace({ deviceName: 'adapter', storage: { async get() { return null; }, async set() {} } });
   assert.ok(made.session.spaceId);
   assert.ok(made.recoverySecret.length >= 43);
+
+
+  // Concurrent refresh with 24h grace: same refresh token, two nonces, both 200
+  // and each issued access token can pull.
+  {
+    const db = createMemoryDb();
+    const owner = await device();
+    const nonce = await challenge(db, 'create-space');
+    const recoverySecret = wire.randomToken(32);
+    const created = await handleAction(db, {
+      action: 'createSpace', publicKey: owner.publicJwk, fingerprint: owner.fingerprint,
+      nonce: nonce, signature: await owner.sign('create-space', nonce, ''),
+      recoveryHash: await wire.sha256Hex(recoverySecret), deviceName: 'grace-phone'
+    });
+    assert.ok(created.refreshToken);
+    const n1 = await challenge(db, 'refresh');
+    const n2 = await challenge(db, 'refresh');
+    const s1 = await owner.sign('refresh', n1, '');
+    const s2 = await owner.sign('refresh', n2, '');
+    const raced = await Promise.all([
+      handleAction(db, { action: 'refresh', refreshToken: created.refreshToken, nonce: n1, signature: s1 }),
+      handleAction(db, { action: 'refresh', refreshToken: created.refreshToken, nonce: n2, signature: s2 })
+    ]);
+    assert.strictEqual(raced.filter(function (row) { return row && row.accessToken && !row.error; }).length, 2, 'both refreshes should succeed under grace');
+    const pullA = await handleAction(db, { action: 'pull', accessToken: raced[0].accessToken });
+    const pullB = await handleAction(db, { action: 'pull', accessToken: raced[1].accessToken });
+    assert.ok(!pullA.error && pullA.spaceId === created.spaceId);
+    assert.ok(!pullB.error && pullB.spaceId === created.spaceId);
+    assert.ok(raced[0].refreshToken !== raced[1].refreshToken);
+  }
 
   console.log('supabase adapter tests ok');
 })().catch(function (err) { console.error(err); process.exit(1); });

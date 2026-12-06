@@ -313,11 +313,11 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v60'"));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v61'"));
 assert.ok(sw.includes('./app.js?v=53'));
 assert.ok(sw.includes('./style.css?v=37') && sw.includes('./splash.js?v=2') && sw.includes('./data/core.js?v=1') && sw.includes('./core.js?v=36') && sw.includes('./dict-lookup.js?v=1'));
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v60'") && !sw.includes('Official Pages is at'));
-assert.ok(indexHtml.includes('style.css?v=37') && indexHtml.includes('core.js?v=36') && indexHtml.includes('app.js?v=53') && indexHtml.includes('sw.js?v=50') && indexHtml.includes('sync-app.js?v=42') && indexHtml.includes('client-adapter.js?v=41'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v61'") && !sw.includes('Official Pages is at'));
+assert.ok(indexHtml.includes('style.css?v=37') && indexHtml.includes('core.js?v=36') && indexHtml.includes('app.js?v=53') && indexHtml.includes('sw.js?v=51') && indexHtml.includes('sync-app.js?v=43') && indexHtml.includes('client-adapter.js?v=41'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
 assert.ok(indexHtml.includes('data/core.js?v=1') && indexHtml.indexOf('data/senses.js?v=32') < indexHtml.indexOf('data/core.js?v=1') && indexHtml.indexOf('data/core.js?v=1') < indexHtml.indexOf('core.js?v=36'));

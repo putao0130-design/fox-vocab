@@ -46,7 +46,7 @@ function boot(opts) {
     set innerHTML(html) { this._html = String(html); parseIds(html); }
   };
   byId['sync-slot'] = slot;
-  const script = { src: opts.scriptSrc || 'sync-app.js?v=42', tagName: 'SCRIPT', getAttribute: function (n) { return n === 'src' ? this.src : null; } };
+  const script = { src: opts.scriptSrc || 'sync-app.js?v=43', tagName: 'SCRIPT', getAttribute: function (n) { return n === 'src' ? this.src : null; } };
   const document = {
     currentScript: opts.useCurrentScript === false ? null : script,
     body: { tagName: 'BODY' },
@@ -91,29 +91,29 @@ function boot(opts) {
 }
 
 function testStampReadsQueryStringAndReportsDisabled() {
-  const env = boot({ scriptSrc: 'https://example.test/fox-vocab/sync-app.js?v=42', syncOn: false });
+  const env = boot({ scriptSrc: 'https://example.test/fox-vocab/sync-app.js?v=43', syncOn: false });
   env.mount();
-  assert.strictEqual(env.stamp(), '脚本 v=42 / 数据 未开启');
+  assert.strictEqual(env.stamp(), '脚本 v=43 / 数据 未开启');
 }
 
 function testStampReadsQueryStringAndReportsEnabled() {
-  const env = boot({ scriptSrc: 'sync-app.js?v=42', syncOn: true });
+  const env = boot({ scriptSrc: 'sync-app.js?v=43', syncOn: true });
   env.mount();
-  assert.strictEqual(env.stamp(), '脚本 v=42 / 数据 已开启');
+  assert.strictEqual(env.stamp(), '脚本 v=43 / 数据 已开启');
 }
 
 function testStampFallsBackToScriptSrcSelector() {
-  const env = boot({ scriptSrc: 'assets/sync-app.js?v=42&cache=1', useCurrentScript: false, syncOn: false });
+  const env = boot({ scriptSrc: 'assets/sync-app.js?v=43&cache=1', useCurrentScript: false, syncOn: false });
   env.mount();
-  assert.strictEqual(env.stamp(), '脚本 v=42 / 数据 未开启');
+  assert.strictEqual(env.stamp(), '脚本 v=43 / 数据 未开启');
 }
 
 function testStampIsNonEmptyWhenConfigMissing() {
-  const env = boot({ scriptSrc: 'sync-app.js?v=42', syncOn: false, noCfg: true });
+  const env = boot({ scriptSrc: 'sync-app.js?v=43', syncOn: false, noCfg: true });
   env.mount();
   const text = env.stamp();
   assert.ok(text && text.length, 'under !cfg() the version stamp must be non-empty');
-  assert.strictEqual(text, '脚本 v=42 / 数据 未开启');
+  assert.strictEqual(text, '脚本 v=43 / 数据 未开启');
 }
 
 function main() {

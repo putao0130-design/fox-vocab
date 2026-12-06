@@ -70,11 +70,18 @@
     return { nonce: nonce, signature: signature };
   }
   async function persist(session) {
-    await session.storage.set('device', {
+    const device = {
       server: session.server, spaceId: session.spaceId, deviceId: session.deviceId, role: session.role,
       refreshToken: session.refreshToken, publicJwk: session.publicJwk, fingerprint: session.fingerprint,
       privateKey: session.privateKey
-    });
+    };
+    let last = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await session.storage.set('device', device);
+      last = await session.storage.get('device');
+      if (last && last.refreshToken === session.refreshToken) return;
+    }
+    throw new Error('persist-verify-failed');
   }
   function adopt(session, tokens) {
     session.spaceId = tokens.spaceId;
