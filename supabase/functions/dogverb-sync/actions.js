@@ -12,7 +12,7 @@ const wire = load('sync-wire.js');
 const prep = load('sync-prep.js');
 
 const ORIGIN = 'https://putao0130-design.github.io';
-const LIMITS = { submitFailPerIp: 8, submitWindowMs: 10 * 60 * 1000, confirmFailPerPair: 5, recoveryPerIp: 5, recoveryWindowMs: 60 * 60 * 1000, accessTtlMs: 5 * 60 * 1000, refreshTtlMs: 30 * 24 * 60 * 60 * 1000, pairTtlMs: 5 * 60 * 1000, nonceTtlMs: 2 * 60 * 1000 };
+const LIMITS = { submitFailPerIp: 8, submitWindowMs: 10 * 60 * 1000, confirmFailPerPair: 5, recoveryPerIp: 5, recoveryWindowMs: 60 * 60 * 1000, accessTtlMs: 5 * 60 * 1000, refreshTtlMs: 30 * 24 * 60 * 60 * 1000, pairTtlMs: 5 * 60 * 1000, nonceTtlMs: 2 * 60 * 1000, refreshGraceMs: 24 * 60 * 60 * 1000 };
 
 function hashSecret(value) { return crypto.createHash('sha256').update(String(value)).digest('hex'); }
 function cleanName(name) {
@@ -212,7 +212,8 @@ async function refresh(db, event, now) {
     const key = hashSecret(event.refreshToken);
     const row = await tx.get('sessions', key);
     if (!row) { const err = new Error('unauthorized'); err.code = 'unauthorized'; throw err; }
-    await tx.remove('sessions', key);
+    // 旧刷新令牌轮换后24h内仍有效；本服务无复用检测，宽限不削弱安全模型。
+    await tx.patch('sessions', key, { expiresAt: Math.min(row.expiresAt, now + LIMITS.refreshGraceMs) });
     return issue(tx, presented.device, now);
   });
 }

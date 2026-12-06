@@ -16,6 +16,7 @@
   const ARM_SLOW_MS = 30000;
   const NULL_STATUS = '已连接，但云端数据没读出来，本次没有合并';
   let session = null;
+  let sessionInflight = null;
   let joining = null;
   let waitingPair = 0;
   let timer = 0;
@@ -269,22 +270,30 @@
     Object.keys(state.books || {}).forEach(function (id) { cards += Object.keys((state.books[id] && state.books[id].cards) || {}).length; });
     return { cards: cards, custom: (state.customBooks || []).length, days: (state.studyDays || []).length };
   }
-  async function ensureSession() {
-    const store = sync.idbStorage();
-    const api = backend();
-    if (session && session.accessToken) {
-      if (!api.accessExpired || !api.accessExpired(session)) return session;
+  function ensureSession() {
+    if (sessionInflight) return sessionInflight;
+    sessionInflight = (async function () {
       try {
-        if (api.refreshSession) {
-          session = await api.refreshSession(session);
-          return session;
+        const store = sync.idbStorage();
+        const api = backend();
+        if (session && session.accessToken) {
+          if (!api.accessExpired || !api.accessExpired(session)) return session;
+          try {
+            if (api.refreshSession) {
+              session = await api.refreshSession(session);
+              return session;
+            }
+          } catch (e) {
+            session = null;
+          }
         }
-      } catch (e) {
-        session = null;
+        session = await api.resume({ storage: store });
+        return session;
+      } finally {
+        sessionInflight = null;
       }
-    }
-    session = await api.resume({ storage: store });
-    return session;
+    })();
+    return sessionInflight;
   }
   function blurPairingFields() {
     ['sync-join', 'sync-recover', 'sync-code', 'sync-secret'].forEach(function (id) {
@@ -504,7 +513,20 @@
       paint();
       return res;
     } catch (e) {
-      errorText = '同步失败';
+      if (!(opts && opts._retriedUnauthorized) && e && e.data && e.data.error === 'unauthorized') {
+        session = null;
+        sessionInflight = null;
+        try {
+          const restored = await ensureSession();
+          if (restored) {
+            session = restored;
+            return await flushOnce(Object.assign({}, opts || {}, { _retriedUnauthorized: true }));
+          }
+        } catch (ensureErr) {
+          e = ensureErr;
+        }
+      }
+      errorText = '同步失败(' + ((e && e.data && e.data.error) || (e && e.status) || 'network') + ')';
       statusText = '本机进度还在';
       paint();
       noteSyncResult(false);
