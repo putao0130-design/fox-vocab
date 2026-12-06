@@ -1179,6 +1179,9 @@ function applyDaysPatch(book) {
   let SESS = null, learnDict = null;
   // 今日回顾答题倒计时（仅 SESS.kind==='review'）。
   let rvTimer = null, rvDeadline = 0, rvPausedAt = 0, rvTickFn = null;
+  let rvLastTick = 0;
+  let AC=null; function beep(freq,ms,vol){ try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended') AC.resume(); const o=AC.createOscillator(),g=AC.createGain(); o.frequency.value=freq; o.type='sine'; g.gain.value=vol||0.15; o.connect(g); g.connect(AC.destination); const t=AC.currentTime; g.gain.setValueAtTime(vol||0.15,t); g.gain.exponentialRampToValueAtTime(0.001,t+ms/1000); o.start(t); o.stop(t+ms/1000);}catch(e){} }
+  document.addEventListener('pointerdown',()=>{try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume();}catch(e){}},{once:true});
   function clearRvTimer() {
     clearInterval(rvTimer);
     rvTimer = null;
@@ -1245,6 +1248,7 @@ function applyDaysPatch(book) {
     }
     function timeoutFail() {
       if (settled) return;
+      beep(220,180,0.2);
       stopSpeech();
       ans.querySelectorAll('button, input').forEach(el => { el.disabled = true; });
       if (q.flash || q.options) {
@@ -1285,12 +1289,14 @@ function applyDaysPatch(book) {
       const limit = (type === 'clozeType' || type === 'meaningType') ? 10000 : 5000;
       clearRvTimer();
       rvDeadline = Date.now() + limit;
+      rvLastTick = 0;
       const qtype = container.querySelector('.qtype');
       if (qtype) qtype.insertAdjacentHTML('beforeend', '<span id="rvcount" class="rvcount">⏱ 5</span>');
       rvTickFn = () => {
         if (!rvDeadline || rvPausedAt || settled) return;
         const msLeft = rvDeadline - Date.now();
         const left = Math.max(0, Math.ceil(msLeft / 1000));
+        if (left<=3&&left>=1&&left!==rvLastTick){ rvLastTick=left; beep(left===1?1200:880,70); }
         const el = document.getElementById('rvcount');
         if (el) {
           el.textContent = '⏱ ' + left;
