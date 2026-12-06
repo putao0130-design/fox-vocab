@@ -193,7 +193,7 @@ async function runProtocol(db) {
   assert.ok(!/service_role\s*[:=]\s*['\"]/i.test(config));
   assert.ok(html.includes('sync-config.js?v=33'));
   assert.ok(fs.readFileSync(path.join(ROOT, 'supabase/functions/dogverb-sync/actions.js'), 'utf8').includes('refreshGraceMs'));
-  assert.ok(html.includes('sync-app.js?v=43') && html.includes('sync-client.js?v=34') && html.includes('sw.js?v=51'));
+  assert.ok(html.includes('sync-app.js?v=43') && html.includes('sync-client.js?v=34') && html.includes('sw.js?v=53'));
   assert.ok(!html.includes('cloudbase'));
 
   let calls = 0;
