@@ -1,12 +1,12 @@
-/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is dog-verb-shell-v60: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js tries unmuted playback first then muted fallback; object-fit contain letterbox; mp4s are not precached and bypass the SW). Dictionary shards under data/dict/ are not in SHELL; a hit is stored in dog-verb-dict-v1 at runtime. Desktop share uses in-page sheet unless coarse pointer + canShare. V7.0 in-app notice covers already-live splash/search/core-senses + desktop share image fix, and now also includes F1 (dictation occasional silence) and F3 (review leftover audio), still presented as V7.0. Audio: stop leftover speech on silent questions; first-seen learn card plays UK audio three times; stopSpeech aborts in-flight play via pause/src clear/load + generation guard; TTS fallback if mp3 stays paused 1.2s or is short/error. Shell cache is dog-verb-shell-v62: refresh-token 24h grace after rotation, ensureSession single-flight, persist read-back verify, and flushOnce unauthorized re-ensure + one pushEvents retry. */
-const CACHE = 'dog-verb-shell-v62';
+/* Dog Verb shell cache. Install identity stays app-v18. Quote-card assets stay at v=22. Etymology data stays at ?v=31. Study-card sense list and typography stay at ?v=32. Shell cache is dog-verb-shell-v60: navigate requests are network-first with a 3s timeout and cache: 'no-cache', and refresh the cached index.html; plus the P0 flush, join gap-fill, pending-pairing, arming, days/fox max-merge, and unique event-id flush fixes; plus the every-open splash video overlay (splash.js tries unmuted playback first then muted fallback; object-fit contain letterbox; mp4s are not precached and bypass the SW). Dictionary shards under data/dict/ are not in SHELL; a hit is stored in dog-verb-dict-v1 at runtime. Desktop share uses in-page sheet unless coarse pointer + canShare. V7.0 in-app notice covers already-live splash/search/core-senses + desktop share image fix, and now also includes F1 (dictation occasional silence) and F3 (review leftover audio), still presented as V7.0. Audio: stop leftover speech on silent questions; first-seen learn card plays UK audio three times; stopSpeech aborts in-flight play via pause/src clear/load + generation guard; TTS fallback if mp3 stays paused 1.2s or is short/error. Shell cache is dog-verb-shell-v62: refresh-token 24h grace after rotation, ensureSession single-flight, persist read-back verify, and flushOnce unauthorized re-ensure + one pushEvents retry. Shell cache is dog-verb-shell-v63: review-session answer countdown (5s choice/flash, 10s typed; pause on background). */
+const CACHE = 'dog-verb-shell-v63';
 const DICT_CACHE = 'dog-verb-dict-v1';
 const SHELL = [
   './index.html',
-  './style.css?v=37',
+  './style.css?v=38',
   './splash.js?v=2',
   './dict-lookup.js?v=1',
-  './app.js?v=53',
+  './app.js?v=54',
   './core.js?v=36',
   './sync-wire.js?v=33',
   './sync-client.js?v=34',

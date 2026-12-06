@@ -1177,6 +1177,35 @@ function applyDaysPatch(book) {
 
   // 会话统计。learnDict 是当前新词单词卡打完分、还没做的那一道默写。
   let SESS = null, learnDict = null;
+  // 今日回顾答题倒计时（仅 SESS.kind==='review'）。
+  let rvTimer = null, rvDeadline = 0, rvPausedAt = 0, rvTickFn = null;
+  function clearRvTimer() {
+    clearInterval(rvTimer);
+    rvTimer = null;
+    rvDeadline = 0;
+    rvPausedAt = 0;
+    rvTickFn = null;
+    const el = document.getElementById('rvcount');
+    if (el) el.remove();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (rvDeadline && !rvPausedAt) {
+        rvPausedAt = Date.now();
+        clearInterval(rvTimer);
+        rvTimer = null;
+      }
+      return;
+    }
+    if (rvPausedAt && rvDeadline) {
+      rvDeadline += Date.now() - rvPausedAt;
+      rvPausedAt = 0;
+      if (rvTickFn && !rvTimer) {
+        rvTickFn();
+        rvTimer = setInterval(rvTickFn, 250);
+      }
+    }
+  });
   function startSess(kind, total) { SESS = { kind, total, done: 0, correct: 0, food0: S.fox.food, t0: now() }; }
   function progressBar(done, total, label) {
     const pct = total ? Math.min(100, done / total * 100) : 0;
@@ -1199,15 +1228,34 @@ function applyDaysPatch(book) {
     const willSpeak = !!(q.say && (q.forceSay || S.settings.autoPlay));
     stopSpeech();
     if (willSpeak) queueSpeak(() => speak(q.say), 200);
-    function finish(rating, pre) {
+    let settled = false;
+    function finish(rating, pre, asTimeout) {
+      if (settled) return;
+      settled = true;
+      clearRvTimer();
       releaseIme();
       const ok = rating > 1; const m = record(w, rating);
       if (SESS) { SESS.done++; if (ok) SESS.correct++; }
       flash(qc, ok ? 'good' : 'bad');
       if (q.zhRaw) { const z = container.querySelector('.prompt .exzh'); if (z) z.textContent = C.revealExampleZh(q.zhRaw); }
       const glossMode = (type === 'dictation' || type === 'meaningType') ? 'line' : 'senses';
-      fb.innerHTML = (pre || '') + `<div class="verdict ${ok ? 'ok' : 'err'}"><b>${q.flash ? C.RATING_LABELS[rating] : ok ? '✔ 正确' : '✘ 再接再厉'}</b> <span>${esc(m)}</span></div>${detail(w, glossMode)}<button class="primary block" id="nx">下一个 →<kbd>Enter</kbd></button>`;
+      const verdict = asTimeout ? '✘ 超时 · 今天重学' : (q.flash ? C.RATING_LABELS[rating] : ok ? '✔ 正确' : '✘ 再接再厉');
+      fb.innerHTML = (pre || '') + `<div class="verdict ${ok ? 'ok' : 'err'}"><b>${verdict}</b> <span>${esc(m)}</span></div>${detail(w, glossMode)}<button class="primary block" id="nx">下一个 →<kbd>Enter</kbd></button>`;
       const b = fb.querySelector('#nx'); b.onclick = next; try { b.focus({ preventScroll: true }); } catch (e) { b.focus(); }
+    }
+    function timeoutFail() {
+      if (settled) return;
+      stopSpeech();
+      ans.querySelectorAll('button, input').forEach(el => { el.disabled = true; });
+      if (q.flash || q.options) {
+        finish(C.Rating.Again, '<div class="answer">⏰ 超时，今天重学</div>', true);
+        return;
+      }
+      // typed：复用 go(true) 展示逻辑，前缀换超时文案。
+      const inp = ans.querySelector('#inp');
+      const typed0 = (q.typed && q.typed[0]) ? q.typed[0] : '';
+      const userVal = inp && inp.value ? inp.value : '';
+      finish(C.Rating.Again, `<div class="answer">⏰ 超时，今天重学 · 正确答案：<b>${esc(typed0)}</b>${userVal ? '，你的答案：<s>' + esc(userVal) + '</s>' : ''}</div>`, true);
     }
     if (q.flash) {
       releaseIme();
@@ -1232,6 +1280,27 @@ function applyDaysPatch(book) {
       inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(false); } };
       scheduleIme();
     }
+    // 仅复习队列加倒计时；自由练习不加。选择类与 flash=5s，拼写类=10s。
+    if (SESS && SESS.kind === 'review') {
+      const limit = (type === 'clozeType' || type === 'meaningType') ? 10000 : 5000;
+      clearRvTimer();
+      rvDeadline = Date.now() + limit;
+      const qtype = container.querySelector('.qtype');
+      if (qtype) qtype.insertAdjacentHTML('beforeend', '<span id="rvcount" class="rvcount">⏱ 5</span>');
+      rvTickFn = () => {
+        if (!rvDeadline || rvPausedAt || settled) return;
+        const msLeft = rvDeadline - Date.now();
+        const left = Math.max(0, Math.ceil(msLeft / 1000));
+        const el = document.getElementById('rvcount');
+        if (el) {
+          el.textContent = '⏱ ' + left;
+          el.classList.toggle('low', left <= 2);
+        }
+        if (msLeft <= 0) timeoutFail();
+      };
+      rvTickFn();
+      rvTimer = setInterval(rvTickFn, 250);
+    }
   }
 
   // ---------- 键盘快捷键（桌面） ----------
@@ -1254,6 +1323,7 @@ function applyDaysPatch(book) {
   let navSeq = 0;
   function go(v, arg) {
     if (!(v in views)) v = 'home';
+    clearRvTimer();
     clearHeroTimers();
     stopSpeech();
     releaseIme();
