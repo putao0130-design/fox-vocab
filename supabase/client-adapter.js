@@ -113,7 +113,19 @@
         rec.pairingId = session.pairingId;
         rec.pendingPairingExpiresAt = session.pendingPairingExpiresAt;
       }
+      if (!rec.refreshToken) {
+        await session.storage.set('supabase-device', rec);
+        return;
+      }
       await session.storage.set('supabase-device', rec);
+      let got = await session.storage.get('supabase-device');
+      if (got && got.refreshToken === rec.refreshToken) return;
+      for (let retry = 0; retry < 3; retry++) {
+        await session.storage.set('supabase-device', rec);
+        got = await session.storage.get('supabase-device');
+        if (got && got.refreshToken === rec.refreshToken) return;
+      }
+      throw new Error('persist-verify-failed');
     }
     async function clearPendingPairing(session) {
       if (!session) return;
