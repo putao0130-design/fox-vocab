@@ -174,6 +174,8 @@ async function runProtocol(db) {
   return { created: created, recoverySecret: recoverySecret };
 }
 
+const memStorage = () => { const m = new Map(); return { async get(k){ return m.has(k) ? m.get(k) : null; }, async set(k,v){ m.set(k,v); } }; };
+
 (async function () {
   const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/001_dogverb_sync.sql'), 'utf8');
   assert.ok(sql.includes('ENABLE ROW LEVEL SECURITY'));
@@ -237,9 +239,15 @@ async function runProtocol(db) {
       return { ok: status === 200, status: status, json: async function () { return result; } };
     }
   });
-  const made = await transport.createSpace({ deviceName: 'adapter', storage: { async get() { return null; }, async set() {} } });
+  const made = await transport.createSpace({ deviceName: 'adapter', storage: memStorage() });
   assert.ok(made.session.spaceId);
   assert.ok(made.recoverySecret.length >= 43);
+
+  // persistVerifyFailedOnDroppingStorage: dropping writes must be rejected by persist read-back
+  await assert.rejects(
+    () => transport.createSpace({ deviceName: 'adapter-drop', storage: { async get() { return null; }, async set() {} } }),
+    { message: 'persist-verify-failed' }
+  );
 
 
   // Concurrent refresh with 24h grace: same refresh token, two nonces, both 200
