@@ -324,11 +324,11 @@ const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assert.ok(!appJs.includes('foxVocab.precloud'));
 assert.ok(appJs.includes("localStorage.setItem(KEY, JSON.stringify(S))"));
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v62'"));
-assert.ok(html.includes('app.js?v=53') && html.includes('sw.js?v=52') && html.includes('sync-app.js?v=43') && html.includes('client-adapter.js?v=42'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v63'"));
+assert.ok(html.includes('app.js?v=54') && html.includes('sw.js?v=53') && html.includes('sync-app.js?v=43') && html.includes('client-adapter.js?v=42'));
 assert.ok(html.includes('data/etymology.js?v=31') && html.includes('data/senses.js?v=32') && html.includes('data/t2s.js?v=22'));
-assert.ok(html.includes('style.css?v=37') && html.includes('core.js?v=36') && html.includes('data/core.js?v=1') && html.includes('splash.js?v=2'));
-assert.ok(sw.includes('sync-app.js?v=43') && sw.includes('client-adapter.js?v=42') && sw.includes('./app.js?v=53') && sw.includes('./style.css?v=37') && sw.includes('./splash.js?v=2'));
+assert.ok(html.includes('style.css?v=38') && html.includes('core.js?v=36') && html.includes('data/core.js?v=1') && html.includes('splash.js?v=2'));
+assert.ok(sw.includes('sync-app.js?v=43') && sw.includes('client-adapter.js?v=42') && sw.includes('./app.js?v=54') && sw.includes('./style.css?v=38') && sw.includes('./splash.js?v=2'));
 assert.ok(sw.includes("etymology.js?v=31") && sw.includes("senses.js?v=32"));
 
 console.log('sync-prep tests ok');
