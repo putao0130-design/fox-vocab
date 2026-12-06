@@ -384,3 +384,7 @@ textarea{margin-top:12px;resize:vertical}
 .lookup-card .detail{margin-top:0}
 .lookup-empty h2{margin-bottom:8px}
 .lookup-empty p{font-family:"LXGW WenKai","霞鶩文楷",serif;font-size:17px;line-height:1.45}
+
+.rvcount{margin-left:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.rvcount.low{color:#c0392b;animation:rvpulse 1s infinite}
+@keyframes rvpulse{50%{opacity:.4}}
