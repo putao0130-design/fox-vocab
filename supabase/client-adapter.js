@@ -259,6 +259,16 @@
           return invoke(config, 'revoke', Object.assign({ accessToken: session.accessToken, deviceId: deviceId }, signed));
         });
       },
+      async rebuildDay(session, day, zoneOffsetMin) {
+        return withAccess(session, async function () {
+          const signed = await proof(session, 'rebuild-day', '');
+          return invoke(config, 'rebuild-day', Object.assign({
+            accessToken: session.accessToken,
+            day: day,
+            zoneOffsetMin: zoneOffsetMin
+          }, signed));
+        });
+      },
       async recover(opts) {
         const device = await generateDevice();
         const challenge = await invoke(config, 'challenge', { purpose: 'recover' });
