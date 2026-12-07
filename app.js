@@ -1180,8 +1180,10 @@ function applyDaysPatch(book) {
   // 今日回顾答题倒计时（仅 SESS.kind==='review'）。
   let rvTimer = null, rvDeadline = 0, rvPausedAt = 0, rvTickFn = null;
   let rvLastTick = 0;
-  let AC=null; function beep(freq,ms,vol){ try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended') AC.resume(); const o=AC.createOscillator(),g=AC.createGain(); o.frequency.value=freq; o.type='sine'; g.gain.value=vol||0.15; o.connect(g); g.connect(AC.destination); const t=AC.currentTime; g.gain.setValueAtTime(vol||0.15,t); g.gain.exponentialRampToValueAtTime(0.001,t+ms/1000); o.start(t); o.stop(t+ms/1000);}catch(e){} }
-  document.addEventListener('pointerdown',()=>{try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume();}catch(e){}},{once:true});
+  function beepWavUrl(freq,ms,vol){ const sr=22050,n=Math.floor(sr*ms/1000); const buf=new ArrayBuffer(44+n*2); const d=new DataView(buf); const ws=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i));}; ws(0,'RIFF'); d.setUint32(4,36+n*2,true); ws(8,'WAVE'); ws(12,'fmt '); d.setUint32(16,16,true); d.setUint16(20,1,true); d.setUint16(22,1,true); d.setUint32(24,sr,true); d.setUint32(28,sr*2,true); d.setUint16(32,2,true); d.setUint16(34,16,true); ws(36,'data'); d.setUint32(40,n*2,true); for(let i=0;i<n;i++){ const env=Math.min(1,i/200)*Math.pow(1-i/n,2); d.setInt16(44+i*2, Math.sin(2*Math.PI*freq*i/sr)*env*vol*32767, true); } return URL.createObjectURL(new Blob([buf],{type:'audio/wav'})); }
+  const SND={ tick:new Audio(beepWavUrl(880,90,0.6)), tickHi:new Audio(beepWavUrl(1200,90,0.6)), buzz:new Audio(beepWavUrl(220,200,0.7)) };
+  document.addEventListener('pointerdown',()=>{ Object.values(SND).forEach(a=>{ try{ a.muted=true; const p=a.play(); if(p&&p.then) p.then(()=>{a.pause();a.currentTime=0;a.muted=false;}).catch(()=>{a.muted=false;}); else {a.pause();a.currentTime=0;a.muted=false;} }catch(e){} }); },{once:true});
+  function beep(which){ try{ const a=SND[which]; a.currentTime=0; const p=a.play(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} }
   function clearRvTimer() {
     clearInterval(rvTimer);
     rvTimer = null;
@@ -1248,7 +1250,7 @@ function applyDaysPatch(book) {
     }
     function timeoutFail() {
       if (settled) return;
-      beep(220,180,0.2);
+      beep('buzz');
       stopSpeech();
       ans.querySelectorAll('button, input').forEach(el => { el.disabled = true; });
       if (q.flash || q.options) {
@@ -1296,7 +1298,7 @@ function applyDaysPatch(book) {
         if (!rvDeadline || rvPausedAt || settled) return;
         const msLeft = rvDeadline - Date.now();
         const left = Math.max(0, Math.ceil(msLeft / 1000));
-        if (left<=3&&left>=1&&left!==rvLastTick){ rvLastTick=left; beep(left===1?1200:880,70); }
+        if (left<=3&&left>=1&&left!==rvLastTick){ rvLastTick=left; beep(left===1?'tickHi':'tick'); }
         const el = document.getElementById('rvcount');
         if (el) {
           el.textContent = '⏱ ' + left;
