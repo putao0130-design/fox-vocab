@@ -346,7 +346,11 @@ function applyDaysPatch(book) {
     if (!card) { save(); return '（未学词，不计入复习计划）'; }
     const wasDue = C.isDue(card, now());
     const r = C.grade(card, rating, now()); cs[w.word] = r.card;
-    if (wasDue) d.review++;
+    d.answers = (d.answers || 0) + 1;
+    if (wasDue) {
+      d.seenR = d.seenR || {};
+      if (!d.seenR[w.word]) { d.seenR[w.word] = 1; d.review++; }
+    }
     const nxt = '下次复习：' + C.fmtInterval(r.card.due - now()) + '后';
     if (r.event === 'advance') {
       if (r.card.scheduled_days >= 1) {
@@ -2074,7 +2078,7 @@ const SHARE_CARDS = [
     const st = C.streak(S.studyDays, today()), left = newLeftToday();
     const goal = S.settings.dailyNew + d.review + due, done = Math.min(d.new, S.settings.dailyNew) + d.review;
     const pct = goal ? done / goal : 1, finished = !due && !left;
-    const acc = d.correct + d.wrong ? Math.round(d.correct / (d.correct + d.wrong) * 100) + '%' : '-';
+    const denom = d.answers || d.review; const acc = denom ? Math.round(d.correct / denom * 100) + '%' : '-';
     const fi = foxInfo();
     const cta = finished ? `<button class="cta done" onclick="__go('practice')">🎉 今日目标已完成 · 再练一会</button>`
       : `<button class="cta" id="start" onclick="__go('${due ? 'review' : 'learn'}')">开始今天的学习<small>${due ? `先复习 ${due} 个` : `学 ${left} 个新词`}</small></button>`;
@@ -2230,7 +2234,10 @@ const SHARE_CARDS = [
       <button class="ghost block" id="known">😎 太熟了，直接标为掌握</button>`;
       const add = (rating, known) => {
         cards()[w.word] = known ? C.markKnown(null, now()) : C.learnCard(rating, now());
-        dayStat().new++; markStudied(); takeFood(0); awardStudyXp('new');
+        const dNew = dayStat();
+        dNew.seenN = dNew.seenN || {};
+        if (!dNew.seenN[w.word]) { dNew.seenN[w.word] = 1; dNew.new++; }
+        markStudied(); takeFood(0); awardStudyXp('new');
         if (SESS) { SESS.done++; if (known || rating > 1) SESS.correct++; }
         save();
         learnDict = { entry: w, kind: C.learnDictationKind(dayStat().new) };

@@ -43,7 +43,7 @@
     return {
       migrations: {}, events: {}, seq: 0,
       settings: null, settingsRev: 0, settingsConflicts: [],
-      fox: null, foxDelta: { food: 0, xp: 0, fed: 0 }, legacyDays: {}, eventDays: {}, studyMarks: {},
+      fox: null, foxDelta: { food: 0, xp: 0, fed: 0 }, legacyDays: {}, eventDays: {}, dayOverrides: {}, studyMarks: {},
       books: {}, customBooks: {}, tombstones: {}, cardLineage: {},
       limitations: [], exports: []
     };
@@ -509,6 +509,79 @@
     }
     return { ok: true, accountId: accountId, appliedAt: appliedAt, order: 'learns-then-arrival', results: results };
   }
+
+  function dayKeyWithOffset(utcMs, zoneOffsetMin) {
+    const offset = Number(zoneOffsetMin);
+    const ms = Number(utcMs);
+    if (!Number.isFinite(ms) || !Number.isFinite(offset)) return null;
+    const local = new Date(ms - offset * 60000);
+    if (Number.isNaN(local.getTime())) return null;
+    return local.getUTCFullYear() + '-' + String(local.getUTCMonth() + 1).padStart(2, '0') + '-' + String(local.getUTCDate()).padStart(2, '0');
+  }
+  function rebuildDayAccount(acc, day, zoneOffsetMin, now) {
+    if (!acc || !DAY_RE.test(day || '')) return { ok: false, reason: 'bad-day' };
+    const offset = Number(zoneOffsetMin);
+    if (!Number.isFinite(offset)) return { ok: false, reason: 'bad-zone' };
+    const reviewWords = {};
+    const newWords = {};
+    const books = acc.books || {};
+    Object.keys(books).forEach(function (bookId) {
+      const cards = (books[bookId] && books[bookId].cards) || {};
+      Object.keys(cards).forEach(function (word) {
+        const card = cards[word];
+        if (!card || card.last_review == null) return;
+        const key = dayKeyWithOffset(card.last_review, offset);
+        if (key !== day) return;
+        reviewWords[word] = 1;
+        if (num(card.reps) === 1) newWords[word] = 1;
+      });
+    });
+    const review = Object.keys(reviewWords).length;
+    const neu = Object.keys(newWords).length;
+    const zone = ZONE_LEGACY;
+    const bucket = bucketKey(zone, day);
+    // Prior merged row (legacy + event) before override, for approximate correct/wrong scale.
+    const prevLegacy = acc.legacyDays && acc.legacyDays[bucket] ? rowOf(acc.legacyDays[bucket]) : rowOf(null);
+    const prevEvent = acc.eventDays && acc.eventDays[bucket] ? rowOf(acc.eventDays[bucket]) : rowOf(null);
+    const prev = {
+      new: prevLegacy.new + prevEvent.new,
+      review: prevLegacy.review + prevEvent.review,
+      correct: prevLegacy.correct + prevEvent.correct,
+      wrong: prevLegacy.wrong + prevEvent.wrong
+    };
+    // Approximate: keep the old correct/wrong ratio, scale onto rebuilt review magnitude.
+    let correct = 0, wrong = 0;
+    const prevTotal = prev.correct + prev.wrong;
+    if (prevTotal > 0 && review > 0) {
+      const ratio = prev.correct / prevTotal;
+      correct = Math.round(review * ratio);
+      wrong = Math.max(0, review - correct);
+    } else if (prev.review > 0 && review > 0) {
+      const scale = review / prev.review;
+      correct = Math.max(0, Math.round(prev.correct * scale));
+      wrong = Math.max(0, Math.round(prev.wrong * scale));
+    }
+    if (!acc.dayOverrides) acc.dayOverrides = {};
+    const before = acc.dayOverrides[bucket] ? clone(acc.dayOverrides[bucket]) : null;
+    acc.dayOverrides[bucket] = {
+      new: neu, review: review, correct: correct, wrong: wrong,
+      zone: zone, day: day, origin: 'rebuild-day', rebuiltAt: Number(now) || Date.now()
+    };
+    if (review > 0 || neu > 0) {
+      acc.studyMarks[bucket] = { day: day, zone: zone, source: 'rebuild-day' };
+    }
+    return {
+      ok: true,
+      day: day,
+      zone: zone,
+      zoneOffsetMin: offset,
+      before: before,
+      previousAccumulated: prev,
+      override: clone(acc.dayOverrides[bucket]),
+      reviewWords: review,
+      newWords: neu
+    };
+  }
   function materialize(store, accountId) {
     const acc = store && store.accounts && store.accounts[accountId];
     if (!acc) return null;
@@ -517,6 +590,11 @@
     Object.keys(acc.eventDays).sort().forEach(function (key) {
       if (!days[key]) { days[key] = clone(acc.eventDays[key]); return; }
       ['new', 'review', 'correct', 'wrong'].forEach(function (field) { days[key][field] = (days[key][field] || 0) + (acc.eventDays[key][field] || 0); });
+    });
+    // dayOverrides (e.g. rebuild-day) take priority over legacy and event accumulation.
+    const overrides = acc.dayOverrides || {};
+    Object.keys(overrides).sort().forEach(function (key) {
+      days[key] = clone(overrides[key]);
     });
     const books = {};
     Object.keys(acc.books).sort().forEach(function (id) {
@@ -662,7 +740,7 @@
     LEGACY_OVERLAP_LIMIT: LEGACY_OVERLAP_LIMIT, LATE_LEGACY_LIMIT: LATE_LEGACY_LIMIT,
     shanghaiDayKey: shanghaiDayKey, canonical: canonical, migrationIdFor: migrationIdFor,
     normalizeSnapshot: normalizeSnapshot, isEmptySnapshot: isEmptySnapshot,
-    createStore: createStore, emptyAccount: emptyAccount, importLegacy: importLegacy, acceptEvents: acceptEvents, materialize: materialize,
+    createStore: createStore, emptyAccount: emptyAccount, importLegacy: importLegacy, acceptEvents: acceptEvents, materialize: materialize, rebuildDayAccount: rebuildDayAccount, dayKeyWithOffset: dayKeyWithOffset,
     memoryStorage: memoryStorage, commitPrecloudBackup: commitPrecloudBackup, precloudBackupWriteFailed: precloudBackupWriteFailed, restorePrecloudBackup: restorePrecloudBackup
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -334,12 +334,6 @@
     writeBox(box);
     return ev;
   }
-  function isUnconsumedDuplicate(row) {
-    if (!row || row.consumed === true) return false;
-    if (row.reason === 'duplicate') return true;
-    if (row.noop === 'duplicate' || row.noop === true) return true;
-    return false;
-  }
   function enqueueCloudGap(remoteState, merged) {
 
     if (!opted() || !remoteState || !merged) return { ops: 0 };
@@ -479,15 +473,14 @@
       box.forEach(function (item) {
         if (!item || !item.id) return;
         const row = byId[item.id];
-        // Only an explicit consumed:true acknowledgement may clear this event.
-        // Missing rows, empty results, and consumed:false are not success.
+        // consumed:true clears as applied. reason=duplicate is also treated as
+        // already applied and clears the outbox entry (do not re-id / retry).
+        // Missing rows, empty results, and other failures are not success.
         if (row && row.consumed === true) return;
+        if (row && row.reason === 'duplicate') return;
         unacked += 1;
         let next = item;
-        if (isUnconsumedDuplicate(row)) {
-          next = bumpRetry(item);
-          if (!next.dead) next = Object.assign({}, next, { id: newEventId() });
-        } else if (row && row.reason && row.reason !== 'duplicate') {
+        if (row && row.reason) {
           next = bumpRetry(item);
         }
         if (next.dead) {
