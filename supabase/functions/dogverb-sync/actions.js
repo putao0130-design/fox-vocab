@@ -4,12 +4,16 @@
 // The learning space is the pairing space id, not a Supabase Auth user id.
 'use strict';
 const crypto = require('crypto');
-function load(file) {
-  try { return require('./' + file); }
-  catch (e) { return require('../../../' + file); }
+function loadWire() {
+  try { return require('./sync-wire.js'); }
+  catch (e) { return require('../../../sync-wire.js'); }
 }
-const wire = load('sync-wire.js');
-const prep = load('sync-prep.js');
+function loadPrep() {
+  try { return require('./sync-prep.js'); }
+  catch (e) { return require('../../../sync-prep.js'); }
+}
+const wire = loadWire();
+const prep = loadPrep();
 
 const ORIGIN = 'https://putao0130-design.github.io';
 const LIMITS = { submitFailPerIp: 8, submitWindowMs: 10 * 60 * 1000, confirmFailPerPair: 5, recoveryPerIp: 5, recoveryWindowMs: 60 * 60 * 1000, accessTtlMs: 5 * 60 * 1000, refreshTtlMs: 30 * 24 * 60 * 60 * 1000, pairTtlMs: 5 * 60 * 1000, nonceTtlMs: 2 * 60 * 1000, refreshGraceMs: 24 * 60 * 60 * 1000 };
@@ -47,6 +51,7 @@ async function handleAction(db, event, ctx) {
     if (action === 'recover') return await recover(db, event, now);
     if (action === 'push') return await push(db, event, now);
     if (action === 'pull') return await pull(db, event, now);
+    if (action === 'rebuild-day') return await rebuildDay(db, event, now);
     return { error: 'not-found' };
   } catch (e) {
     if (e && e.code === 'pair-replay') return { error: 'pair-replay' };
@@ -57,7 +62,7 @@ async function handleAction(db, event, ctx) {
 
 async function challenge(db, event, now) {
   const purpose = String(event.purpose || '');
-  if (['create-space', 'mint-pair', 'submit-pair', 'confirm-pair', 'claim-pair', 'refresh', 'revoke', 'recover', 'sync'].indexOf(purpose) < 0) return { error: 'bad-purpose' };
+  if (['create-space', 'mint-pair', 'submit-pair', 'confirm-pair', 'claim-pair', 'refresh', 'revoke', 'recover', 'sync', 'rebuild-day'].indexOf(purpose) < 0) return { error: 'bad-purpose' };
   const nonce = wire.randomToken(32);
   await db.put('nonces', nonce, { purpose: purpose, expiresAt: now + LIMITS.nonceTtlMs, usedAt: null });
   return { nonce: nonce };
@@ -285,6 +290,36 @@ async function pull(db, event, now) {
   store.accounts[space.id] = space.account;
   const devices = await db.find('devices', { spaceId: space.id });
   return { spaceId: space.id, state: prep.materialize(store, space.id), devices: devices.map(function (device) { return { deviceId: device.id, name: device.name, role: device.role, fingerprint: device.fingerprint, revoked: !!device.revokedAt }; }) };
+}
+
+
+async function rebuildDay(db, event, now) {
+  const auth = await readSession(db, event.accessToken, 'access', now);
+  if (auth.error) return auth;
+  if (!trusted(auth.device)) return { error: 'not-original' };
+  if (!(await takeNonce(db, event.nonce, 'rebuild-day', now))) return { error: 'nonce-replay' };
+  if (!(await verify(auth.device.publicJwk, 'rebuild-day', event.nonce, auth.device.fingerprint, '', event.signature))) return { error: 'proof-invalid' };
+  const day = String(event.day || '');
+  const zoneOffsetMin = Number(event.zoneOffsetMin);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(zoneOffsetMin)) return { error: 'bad-day' };
+  return db.transaction(async function (tx) {
+    const space = await tx.get('spaces', auth.device.spaceId);
+    const store = prep.createStore();
+    store.accounts[space.id] = space.account;
+    const acc = store.accounts[space.id];
+    const result = prep.rebuildDayAccount(acc, day, zoneOffsetMin, now);
+    if (!result.ok) return { error: result.reason || 'bad-day' };
+    await tx.patch('spaces', space.id, { account: store.accounts[space.id] });
+    return {
+      ok: true,
+      day: result.day,
+      zone: result.zone,
+      zoneOffsetMin: result.zoneOffsetMin,
+      override: result.override,
+      previousAccumulated: result.previousAccumulated,
+      state: prep.materialize(store, space.id)
+    };
+  });
 }
 
 async function gate(db, event, now) {
