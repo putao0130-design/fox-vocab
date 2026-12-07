@@ -256,6 +256,7 @@
     const deadMsg = deadMessage();
     const parts = [statusText, errorText];
     if (deadMsg && statusText !== deadMsg && errorText !== deadMsg) parts.push(deadMsg);
+    parts.push('空间 ' + (session && session.spaceId ? String(session.spaceId).slice(0,8) : '未连接'));
     box.textContent = parts.filter(Boolean).join(' ');
     if (deadMsg) {
       box.onclick = function () { retryDead(); };
