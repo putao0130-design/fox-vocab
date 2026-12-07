@@ -12,8 +12,8 @@
   const REV = 'foxVocab.syncSettingsRev';
   const DEAD = 'foxVocab.syncDead';
   const PAIR_TTL_MS = 5 * 60 * 1000;
-  const ARM_FAST_MS = 5000;
-  const ARM_SLOW_MS = 30000;
+  const ARM_FAST_MS = 60000;
+  const ARM_SLOW_MS = 120000;
   const NULL_STATUS = '已连接，但云端数据没读出来，本次没有合并';
   let session = null;
   let sessionInflight = null;
@@ -28,6 +28,7 @@
   let recoveryOnce = '';
   let pendingRemote = null;
   let pendingBound = 0;
+  let flushTimer = 0;
   const projectDiag = {
     remoteCards: 0, remoteDaysRows: 0, remoteStudyDays: 0,
     daysSkippedByZone: 0, studyDaysSkippedByZone: 0,
@@ -264,6 +265,12 @@
     } else {
       box.onclick = null;
       if (box.style) box.style.cursor = '';
+    }
+    const rebuildBtn = document.getElementById('sync-rebuild-day');
+    if (rebuildBtn) {
+      const trusted = !!(session && (session.role === 'original' || session.role === 'recovered'));
+      rebuildBtn.hidden = !trusted;
+      rebuildBtn.style.display = trusted ? '' : 'none';
     }
   }
   function previewOf(state) {
@@ -605,6 +612,15 @@
     }
     return { daysSkippedByZone: daysSkippedByZone, studyDaysSkippedByZone: studyDaysSkippedByZone };
   }
+  function todayKey() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function dayKeyLocal(t) {
+    const d = new Date(Number(t));
+    if (Number.isNaN(d.getTime())) return null;
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
   function project(remote, local, opts) {
     const record = !(opts && opts.record === false);
     const localEmpty = learningEmpty(sanitize(local || {}));
@@ -678,10 +694,12 @@
     next.customBooks = Object.keys(custom).filter(function (id) { return !tomb[id]; }).map(function (id) { return custom[id]; });
     Object.keys(tomb).forEach(function (id) { if (next.books[id]) delete next.books[id]; });
     const rem = {};
+    const authMap = {};
     Object.keys(remote.days || {}).forEach(function (key) {
       const row = remote.days[key];
       if (!row || row.zone !== 'device-local') return;
       const day = row.day || key;
+      if (row.origin === 'rebuild-day') authMap[day] = row;
       const cur = rem[day] || { new: 0, review: 0, correct: 0, wrong: 0 };
       cur.new = Math.max(cur.new, num(row.new));
       cur.review = Math.max(cur.review, num(row.review));
@@ -703,6 +721,32 @@
         wrong: Math.max(num(loc.wrong), num(r2.wrong))
       };
     });
+    // rebuild-day rows are authoritative: overwrite (may go down).
+    Object.keys(authMap).forEach(function (day) {
+      const row = authMap[day];
+      next.days[day] = {
+        new: num(row.new),
+        review: num(row.review),
+        correct: num(row.correct),
+        wrong: num(row.wrong)
+      };
+      if (day === todayKey()) {
+        const seenR = {};
+        const seenN = {};
+        Object.keys(next.books || {}).forEach(function (bookId) {
+          const cards = (next.books[bookId] && next.books[bookId].cards) || {};
+          Object.keys(cards).forEach(function (word) {
+            const card = cards[word];
+            if (!card || card.last_review == null) return;
+            if (dayKeyLocal(card.last_review) !== day) return;
+            seenR[word] = 1;
+            seenN[word] = 1;
+          });
+        });
+        next.days[day].seenR = seenR;
+        next.days[day].seenN = seenN;
+      }
+    });
     const marks = {};
     (next.studyDays || []).forEach(function (d) { marks[d] = 1; });
     (remote.studyDays || []).forEach(function (d) { if (d.zone === 'device-local') marks[d.day] = 1; });
@@ -718,6 +762,32 @@
       });
     }
     return next;
+  }
+
+  async function rebuildTodayCounts() {
+    if (!session || (session.role !== 'original' && session.role !== 'recovered')) return;
+    const api = backend();
+    if (!api || typeof api.rebuildDay !== 'function') {
+      errorText = 'rebuild-day-unavailable';
+      paint();
+      return;
+    }
+    try {
+      statusText = '正在修复今日计数';
+      errorText = '';
+      paint();
+      const day = todayKey();
+      const zoneOffsetMin = new Date().getTimezoneOffset(); // match v5 dayKeyWithOffset (ms - offset*60000); Ariel wrote a leading minus which would invert day bounds
+      await api.rebuildDay(session, day, zoneOffsetMin);
+      await pull();
+      statusText = '今日计数已修复';
+      errorText = '';
+      paint();
+    } catch (e) {
+      const code = (e && e.data && e.data.error) || (e && e.message) || 'rebuild-failed';
+      errorText = String(code);
+      paint();
+    }
   }
   function onSave(state) {
     if (opted()) arm();
@@ -735,7 +805,11 @@
     localStorage.setItem(BASE, JSON.stringify(clean));
     if (!ops.length) return;
     appendCommit(ops);
-    flush();
+    if (flushTimer) clearTimeout(flushTimer);
+    flushTimer = setTimeout(function () {
+      flushTimer = 0;
+      flush();
+    }, 1500);
   }
   async function armTick() {
     if (!opted()) return;
@@ -968,12 +1042,14 @@
       paintStamp();
       return;
     }
-    slot.innerHTML = '<div class="card"><div id="sync-build" class="hint"></div><div class="ctitle">跨设备同步</div><div class="hint">用配对码连接设备，不用注册学习账号。学习进度、复习计划、生词和自助词书会自动同步。手动导出仍可当备份，但不能代替自动同步。</div><div id="syncstatus" class="hint"></div><div id="sync-preview" class="hint"></div><div class="row"><button type="button" class="primary" id="sync-enable">在这台开启</button><button type="button" class="ghost" id="sync-go">确认备份并上传</button></div><label class="field">恢复码（只显示这一次）<input id="sync-secret" type="text" readonly autocomplete="off"></label><button type="button" class="ghost sm" id="sync-hid">我已保存恢复码</button><label class="field">配对码<input id="sync-code" type="text" readonly autocomplete="off"></label><label class="field">加入另一台<input id="sync-join" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴配对码"></label><button type="button" class="primary" id="sync-submit">提交配对</button><label class="field">用恢复码重新加入<input id="sync-recover" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴恢复码"></label><button type="button" class="ghost" id="sync-recover-go">用恢复码加入</button><div id="sync-pending"></div></div>';
+    slot.innerHTML = '<div class="card"><div id="sync-build" class="hint"></div><div class="ctitle">跨设备同步</div><div class="hint">用配对码连接设备，不用注册学习账号。学习进度、复习计划、生词和自助词书会自动同步。手动导出仍可当备份，但不能代替自动同步。</div><div id="syncstatus" class="hint"></div><div id="sync-preview" class="hint"></div><button type="button" class="ghost sm" id="sync-rebuild-day" hidden style="display:none">修复今日计数</button><div class="row"><button type="button" class="primary" id="sync-enable">在这台开启</button><button type="button" class="ghost" id="sync-go">确认备份并上传</button></div><label class="field">恢复码（只显示这一次）<input id="sync-secret" type="text" readonly autocomplete="off"></label><button type="button" class="ghost sm" id="sync-hid">我已保存恢复码</button><label class="field">配对码<input id="sync-code" type="text" readonly autocomplete="off"></label><label class="field">加入另一台<input id="sync-join" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴配对码"></label><button type="button" class="primary" id="sync-submit">提交配对</button><label class="field">用恢复码重新加入<input id="sync-recover" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴恢复码"></label><button type="button" class="ghost" id="sync-recover-go">用恢复码加入</button><div id="sync-pending"></div></div>';
     statusText = opted() ? '已开启' : '还没开启。开启前会先做一份不可覆盖的本机备份。';
     paint();
     document.getElementById('sync-enable').onclick = enableNew;
     document.getElementById('sync-submit').onclick = join;
     document.getElementById('sync-recover-go').onclick = recoverWithSecret;
+    const rebuildEl = document.getElementById('sync-rebuild-day');
+    if (rebuildEl) rebuildEl.onclick = function () { rebuildTodayCounts(); };
     document.getElementById('sync-hid').onclick = function () {
       recoveryOnce = '';
       const secret = document.getElementById('sync-secret');
