@@ -372,7 +372,9 @@ function applyCommitOpsToRemote(remote, events) {
   assert.ok(merged.projectDiag().remoteDaysRows >= 1);
   assert.ok(merged.projectDiag().remoteStudyDays >= 1);
 
-  // P0-2: pull flushes first; a leftover outbox is not a silent return.
+  // P0-2 (deadlock fix): a leftover outbox must never block the pull.
+  // Pull downloads first, then flushes; the failed event stays queued
+  // with one strike, and the status reports it without blocking.
   const flushCalls = [];
   const blocked = boot({
     syncOn: true, focus: 'body',
@@ -383,12 +385,78 @@ function applyCommitOpsToRemote(remote, events) {
     }
   });
   const pullRes = await blocked.ctx.DogverbAppSync.pull();
-  assert.ok(flushCalls.length >= 1, 'pull must flush before inspecting the outbox');
-  assert.strictEqual(pullRes.blocked, true);
-  assert.strictEqual(blocked.status().statusText, '本机有 1 条待上传，暂不拉取');
-  assert.strictEqual(blocked.logs.pull, 0, 'must not pull while the main outbox still has events');
-  assert.ok(blocked.diag().pullBlockedByOutbox >= 1);
-  assert.strictEqual(JSON.parse(blocked.localStorage.getItem(OUT)).length, 1, 'failed event stays in the outbox');
+  assert.strictEqual(blocked.logs.pull, 1, 'pull must download even with a stuck outbox');
+  assert.strictEqual(pullRes.blocked, undefined, 'pull must not return blocked');
+  assert.strictEqual(pullRes.outbox, 1, 'one event is still unsent after the pull');
+  assert.strictEqual(cardCount(blocked.state), 14, 'remote cards must arrive despite the stuck outbox');
+  assert.ok(flushCalls.length >= 1, 'pull must still attempt the outbox flush');
+  assert.ok(blocked.status().statusText.indexOf('本机还有 1 条待上传') !== -1, blocked.status().statusText);
+  assert.ok(blocked.status().statusText.indexOf('暂不拉取') === -1, 'the old blocking copy must be gone: ' + blocked.status().statusText);
+  assert.strictEqual(blocked.diag().pullBlockedByOutbox, 0, 'nothing ever blocks the pull anymore');
+  const blockedLeft = JSON.parse(blocked.localStorage.getItem(OUT) || '[]');
+  assert.strictEqual(blockedLeft.length, 1, 'failed event stays in the outbox');
+  assert.strictEqual(blockedLeft[0].id, 'commit-1');
+  assert.strictEqual(blockedLeft[0].retries, 1);
+
+  // Deadlock fix: empty results are unacked failures too — after 3 flushes
+  // the events go dead instead of blocking the outbox forever.
+  const emptyStrikes = boot({
+    syncOn: true, focus: 'body',
+    outbox: [{ id: 'gone-3', type: 'commit', ops: [{ kind: 'fox', food: 1 }] }],
+    pushEvents: async function () { return { results: [] }; }
+  });
+  await emptyStrikes.ctx.DogverbAppSync.flush();
+  await emptyStrikes.ctx.DogverbAppSync.flush();
+  assert.strictEqual(JSON.parse(emptyStrikes.localStorage.getItem(OUT) || '[]').length, 1);
+  assert.deepStrictEqual(JSON.parse(emptyStrikes.localStorage.getItem(DEAD) || '[]'), []);
+  assert.ok(String(emptyStrikes.status().statusText).indexOf('服务端未回执') !== -1, emptyStrikes.status().statusText);
+  await emptyStrikes.ctx.DogverbAppSync.flush();
+  assert.deepStrictEqual(JSON.parse(emptyStrikes.localStorage.getItem(OUT) || '[]'), []);
+  const emptyDead = JSON.parse(emptyStrikes.localStorage.getItem(DEAD) || '[]');
+  assert.strictEqual(emptyDead.length, 1);
+  assert.strictEqual(emptyDead[0].id, 'gone-3');
+  assert.strictEqual(emptyDead[0].dead, true);
+  assert.strictEqual(emptyDead[0].retries, 3);
+  assert.ok(emptyStrikes.ids.syncstatus.textContent.indexOf('有 1 条没传上去（点此重试）') !== -1);
+
+  // Deadlock fix: a push that throws (server 500 / timeout) also burns one
+  // strike per attempt, so it goes dead after 3 instead of staying immortal.
+  const throwing = boot({
+    syncOn: true, focus: 'body',
+    outbox: [{ id: 'boom-1', type: 'commit', ops: [{ kind: 'fox', food: 1 }] }],
+    pushEvents: async function () {
+      const err = new Error('boom');
+      err.status = 500;
+      throw err;
+    }
+  });
+  await throwing.ctx.DogverbAppSync.flush();
+  await throwing.ctx.DogverbAppSync.flush();
+  const throwingLeft = JSON.parse(throwing.localStorage.getItem(OUT) || '[]');
+  assert.strictEqual(throwingLeft.length, 1);
+  assert.strictEqual(throwingLeft[0].retries, 2);
+  await throwing.ctx.DogverbAppSync.flush();
+  assert.deepStrictEqual(JSON.parse(throwing.localStorage.getItem(OUT) || '[]'), []);
+  const throwingDead = JSON.parse(throwing.localStorage.getItem(DEAD) || '[]');
+  assert.strictEqual(throwingDead.length, 1);
+  assert.strictEqual(throwingDead[0].id, 'boom-1');
+  assert.strictEqual(throwingDead[0].dead, true);
+  assert.ok(throwing.ids.syncstatus.textContent.indexOf('有 1 条没传上去（点此重试）') !== -1);
+
+  // Deadlock fix (P1): project() keeps the local seenR/seenN through a day
+  // merge, so a pull no longer wipes the per-word dedup memory.
+  const seenDay = '2026-11-05';
+  const seenLocal = localState();
+  seenLocal.days[seenDay] = { new: 1, review: 1, correct: 1, wrong: 0, seenR: { alpha: 1 }, seenN: { alpha: 1 } };
+  const seenRemote = remoteState();
+  seenRemote.days[seenDay] = { day: seenDay, zone: 'device-local', new: 1, review: 1, correct: 1, wrong: 0 };
+  const seenEnv = boot({ syncOn: true, focus: 'body', state: seenLocal, remote: { state: seenRemote } });
+  const seenApplied = seenEnv.ctx.DogverbAppSync.finishRemoteApply({ state: seenRemote }, '已连接');
+  assert.strictEqual(seenApplied.applied, true);
+  const mergedDay = (seenEnv.state.days || {})[seenDay] || {};
+  assert.deepStrictEqual(mergedDay.seenR, { alpha: 1 }, 'seenR must survive the merge');
+  assert.deepStrictEqual(mergedDay.seenN, { alpha: 1 }, 'seenN must survive the merge');
+  assert.strictEqual(mergedDay.review, 1);
 
   // P0-3: flush keeps failures, clears successes and duplicates, and uses the new copy.
   const mixed = boot({
