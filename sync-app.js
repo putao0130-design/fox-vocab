@@ -445,6 +445,33 @@
     });
     return out;
   }
+  function countPushFailures(sentBox) {
+    // Count one strike against every event in a push that threw (server 500,
+    // timeout, lost response). A throw never produces per-event rows, so the
+    // loop in flushOnce cannot strike the items. Same 3-strike rule as
+    // reason-bearing failures: after 3 strikes the event goes dead, stops
+    // blocking anything, and shows up in the status line for manual retry.
+    // Events appended after this attempt started are left untouched.
+    const sentIds = {};
+    (sentBox || []).forEach(function (item) { if (item && item.id) sentIds[item.id] = 1; });
+    if (!Object.keys(sentIds).length) return { dead: 0, kept: 0 };
+    const current = readBox();
+    const kept = [];
+    const newlyDead = readDead();
+    const deadIds = {};
+    newlyDead.forEach(function (item) { if (item && item.id) deadIds[item.id] = 1; });
+    current.forEach(function (item) {
+      if (!item || !item.id) return;
+      if (!sentIds[item.id]) { kept.push(item); return; }
+      const next = bumpRetry(item);
+      if (next.dead) {
+        if (!deadIds[next.id]) { newlyDead.push(next); deadIds[next.id] = 1; }
+      } else kept.push(next);
+    });
+    writeBox(retainUnsent(sentBox, kept));
+    writeDead(newlyDead);
+    return { dead: newlyDead.length, kept: kept.length };
+  }
   let flushTail = Promise.resolve();
   async function flush(opts) {
     if (!opted()) return { skipped: true };
@@ -463,9 +490,11 @@
   async function flushOnce(opts) {
     const box = readBox();
     if (!box.length) return { empty: true };
+    let pushAttempted = false;
     try {
       await ensureSession();
       if (!session) return { skipped: true };
+      pushAttempted = true;
       const res = await backend().pushEvents(session, box);
       if (res && res.offline) { statusText = '离线，本机进度已记下，联网后会继续传'; errorText = ''; paint(); noteSyncResult(false); return res; }
       const results = (res && res.results) || [];
@@ -482,14 +511,12 @@
         const row = byId[item.id];
         // consumed:true clears as applied. reason=duplicate is also treated as
         // already applied and clears the outbox entry (do not re-id / retry).
-        // Missing rows, empty results, and other failures are not success.
+        // Missing rows, empty results, and other failures are not success:
+        // each of them burns one retry toward the 3-strike dead threshold.
         if (row && row.consumed === true) return;
         if (row && row.reason === 'duplicate') return;
         unacked += 1;
-        let next = item;
-        if (row && row.reason) {
-          next = bumpRetry(item);
-        }
+        const next = bumpRetry(item);
         if (next.dead) {
           if (!deadIds[next.id]) { newlyDead.push(next); deadIds[next.id] = 1; }
         } else kept.push(next);
@@ -527,6 +554,11 @@
           e = ensureErr;
         }
       }
+      // A push that threw never produced per-event rows, so the loop above
+      // could not strike the items. Count one strike here, but only when
+      // the push was actually attempted: a session failure before the push
+      // is not the events' fault and must not burn retries.
+      if (pushAttempted) countPushFailures(box);
       errorText = '同步失败(' + ((e && e.data && e.data.error) || (e && e.status) || 'network') + ')';
       statusText = '本机进度还在';
       paint();
@@ -537,20 +569,28 @@
   async function pull() {
     if (!opted()) return { skipped: true };
     try {
-      const flushed = await flush();
-      const box = readBox();
-      if (box.length) {
-        statusText = '本机有 ' + box.length + ' 条待上传，暂不拉取';
-        syncDiag.pullBlockedByOutbox += 1;
-        syncDiag.lastPullBlockCount = box.length;
-        recordDiag();
-        paint();
-        return { blocked: true, outbox: box.length, flushed: flushed };
-      }
+      // Pull first, upload second: a stuck outbox must never stop this
+      // device from receiving. The outbox is still flushed every cycle
+      // (below) and its size is reported in the status line, but it no
+      // longer gates the download.
       await ensureSession();
       if (!session) return { skipped: true };
       const remote = await backend().pull(session);
-      return finishRemoteApply(remote, '已连接');
+      const applied = finishRemoteApply(remote, '已连接');
+      const flushed = await flush();
+      const box = readBox();
+      if (box.length) {
+        statusText = (statusText ? statusText + '，' : '已连接，') + '本机还有 ' + box.length + ' 条待上传';
+        syncDiag.lastPullBlockCount = box.length;
+        recordDiag();
+        paint();
+      }
+      // Keep finishRemoteApply's return shape (callers and tests read
+      // .applied as a boolean), with the flush result attached.
+      const result = (applied && typeof applied === 'object') ? Object.assign({}, applied) : { applied: !!applied };
+      result.flushed = flushed;
+      result.outbox = box.length;
+      return result;
     } catch (e) {
       if (e && e.data && e.data.error === 'unauthorized') { errorText = '这台设备已退出同步'; statusText = ''; }
       else errorText = '暂时连不上同步';
@@ -714,12 +754,18 @@
     Object.keys(dayKeys).forEach(function (day) {
       const loc = next.days[day] || {};
       const r2 = rem[day] || {};
-      next.days[day] = {
+      const merged = {
         new: Math.max(num(loc.new), num(r2.new)),
         review: Math.max(num(loc.review), num(r2.review)),
         correct: Math.max(num(loc.correct), num(r2.correct)),
         wrong: Math.max(num(loc.wrong), num(r2.wrong))
       };
+      // Day rows from the server carry no seenR/seenN, so the merge must
+      // keep the local ones: otherwise a pull wipes the per-word dedup
+      // memory and answering the same word again counts twice.
+      if (loc.seenR) merged.seenR = loc.seenR;
+      if (loc.seenN) merged.seenN = loc.seenN;
+      next.days[day] = merged;
     });
     // rebuild-day rows are authoritative: overwrite (may go down).
     Object.keys(authMap).forEach(function (day) {
