@@ -864,7 +864,7 @@ function applyDaysPatch(book) {
     finally { window.__registerDictShard = prev; }
   }
   async function loadDictShard(letter) {
-    if (!/^[a-z]$/.test(letter)) return { rows: null, missing: false };
+    if (!/^(?:[a-z]|phrase)$/.test(letter)) return { rows: null, missing: false };
     if (dictShards[letter]) return { rows: dictShards[letter], missing: false };
     if (dictPending[letter]) return dictPending[letter];
     const job = (async () => {
@@ -895,21 +895,116 @@ function applyDaysPatch(book) {
     return job;
   }
   let allDictJob = null;
-  function loadAllDict() { if (!allDictJob) allDictJob = Promise.all('abcdefghijklmnopqrstuvwxyz'.split('').map(loadDictShard)); return allDictJob; }
+  function loadAllDict() { if (!allDictJob) allDictJob = Promise.all('abcdefghijklmnopqrstuvwxyz'.split('').concat('phrase').map(loadDictShard)); return allDictJob; }
   function zhMatch(q) {
+    if (!q) return [];
     const out = [];
     const re = new RegExp('(^|[；;，,、:：\\s])' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     Object.keys(dictShards).forEach(k => { (dictShards[k] || []).forEach(r => { const zh = r[3]; if (!zh || zh.indexOf(q) < 0) return; out.push({ word: r[0], ipa: r[1], pos: r[2], meaning: zh, score: zh.indexOf(q) === 0 ? 0 : (re.test(zh) ? 1 : 2) }); }); });
     out.sort((a, b) => a.score - b.score || a.word.length - b.word.length || a.word.localeCompare(b.word));
-    if (out.length < 4) {
-      let need = 4 - out.length;
-      const chars = [...new Set(q.split(''))];
-      const half = Math.ceil(chars.length / 2);
-      Object.keys(dictShards).forEach(k => { (dictShards[k] || []).forEach(r => { if (need <= 0) return; const zh = r[3]; if (!zh || out.some(o => o.word === r[0])) return; if (chars.filter(c => zh.indexOf(c) >= 0).length >= half) { out.push({ word: r[0], ipa: r[1], pos: r[2], meaning: zh, score: 3 }); need--; } }); });
-      out.sort((a, b) => a.score - b.score || a.word.length - b.word.length || a.word.localeCompare(b.word));
-    }
     return out;
   }
+  function wikiNormQ(q) {
+    const s = String(q == null ? '' : q).trim();
+    if (!s) return '';
+    return /[\u4e00-\u9fff]/.test(s) ? s : s.toLowerCase();
+  }
+  function wikiStripMarkup(s) {
+    let t = String(s == null ? '' : s);
+    let prev;
+    do {
+      prev = t;
+      t = t.replace(/\{\{[^{}]*\}\}/g, '');
+    } while (t !== prev);
+    t = t.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, '$2');
+    t = t.replace(/\[\[([^\]]+)\]\]/g, '$1');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  function wikiParseWikitext(wt) {
+    const defs = [];
+    const items = [];
+    const seen = Object.create(null);
+    const text = String(wt || '');
+    text.split(/\n/).forEach(line => {
+      const m = /^#+\s*(.+)/.exec(line);
+      if (!m) return;
+      const cleaned = wikiStripMarkup(m[1]);
+      if (cleaned && defs.length < 8) defs.push(cleaned);
+    });
+    const transRe = /\{\{trans-top(?:\|([^}]*))?\}\}([\s\S]*?)\{\{trans-bottom\}\}/gi;
+    let tm;
+    while ((tm = transRe.exec(text))) {
+      const gloss = wikiStripMarkup(tm[1] || '');
+      const body = tm[2] || '';
+      const tRe = /\{\{t[+\-]?\|en\|([^}|]+)/gi;
+      let em;
+      while ((em = tRe.exec(body))) {
+        const word = wikiStripMarkup(em[1] || '');
+        if (!word || seen[word]) continue;
+        seen[word] = 1;
+        items.push({ word, meaning: gloss || defs[0] || '' });
+        if (items.length >= 50) break;
+      }
+      if (items.length >= 50) break;
+    }
+    const zhItems = [];
+    const zhSeen = Object.create(null);
+    const zhRe = /\{\{t[+\-]?\|zh\|([^}|]+)/gi;
+    let zm;
+    while ((zm = zhRe.exec(text))) {
+      const word = wikiStripMarkup(zm[1] || '');
+      if (!word || zhSeen[word]) continue;
+      zhSeen[word] = 1;
+      zhItems.push(word);
+    }
+    return { defs, items: items.slice(0, 50), zhItems };
+  }
+  async function wikiLookup(q) {
+    const normQ = wikiNormQ(q);
+    if (!normQ) return null;
+    const cacheKey = 'dv-wikt:' + normQ;
+    const TTL = 30 * 24 * 60 * 60 * 1000;
+    let cached = null;
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) cached = JSON.parse(raw);
+    } catch (e) { cached = null; }
+    const fresh = cached && cached.ts && (Date.now() - cached.ts < TTL);
+    if (isOffline()) {
+      if (cached && (Array.isArray(cached.defs) || Array.isArray(cached.items))) {
+        return { defs: cached.defs || [], items: cached.items || [], zhItems: cached.zhItems || [] };
+      }
+      return null;
+    }
+    if (fresh) return { defs: cached.defs || [], items: cached.items || [], zhItems: cached.zhItems || [] };
+    const url = 'https://zh.wiktionary.org/w/api.php?action=parse&page=' + encodeURIComponent(normQ) + '&prop=wikitext&format=json&formatversion=2&origin=*';
+    try {
+      const res = await fetch(url);
+      if (!res || !res.ok) return null;
+      const data = await res.json();
+      if (!data || !data.parse || data.parse.wikitext == null) return null;
+      const parsed = wikiParseWikitext(data.parse.wikitext);
+      const out = { defs: parsed.defs, items: parsed.items, zhItems: parsed.zhItems };
+      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), defs: out.defs, items: out.items, zhItems: out.zhItems })); } catch (e) {}
+      return out;
+    } catch (e) {
+      if (cached && (Array.isArray(cached.defs) || Array.isArray(cached.items))) {
+        return { defs: cached.defs || [], items: cached.items || [], zhItems: cached.zhItems || [] };
+      }
+      return null;
+    }
+  }
+  function oxfordHref(word) {
+    return 'https://www.oxfordlearnersdictionaries.com/search/english/?q=' + encodeURIComponent(word || '');
+  }
+  function oxfordBtn(word) {
+    return `<a class="oxford-btn" href="${oxfordHref(word)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">牛津</a>`;
+  }
+  function wiktAttr(q) {
+    const href = 'https://zh.wiktionary.org/wiki/' + encodeURIComponent(q || '');
+    return `<p class="wikt-attr"><a href="${href}" target="_blank" rel="noopener">双语内容来自维基词典（CC-BY-SA）</a></p>`;
+  }
+
   function exampleZhRaw(sentence) {
     const table = window.EXAMPLE_ZH || {};
     return table[sentence] || '';
@@ -1358,7 +1453,7 @@ function applyDaysPatch(book) {
     if (!BOOK || BOOK.id !== S.bookId) learnDict = null;
     document.querySelectorAll('#nav [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === TAB_OF[v]));
     document.body.dataset.view = v;
-    location.hash = v; const seq = ++navSeq;
+    location.hash = (v === 'zhsearch') ? v + '/' + encodeURIComponent(arg == null ? '' : arg) : v; const seq = ++navSeq;
     const render = () => { if (seq !== navSeq) return; views[v](arg); $app.classList.remove('fade'); void $app.offsetWidth; $app.classList.add('fade'); window.scrollTo(0, 0); };
     if (BOOK && BOOK.id === S.bookId) return render();
     $app.innerHTML = '<div class="card loading"><div class="spinner"></div>正在加载词书…</div>';
@@ -1981,11 +2076,19 @@ const SHARE_CARDS = [
       try {
         const q = input.value.trim();
         if (/[\u4e00-\u9fff]/.test(q)) {
+          if (!q) { list.hidden = true; list.innerHTML = ''; return; }
           list.hidden = false;
           list.innerHTML = '<li class="hint">词典加载中…</li>';
-          await loadAllDict();
+          let wiki = null;
+          try { wiki = await wikiLookup(q); } catch (e) { wiki = null; }
           if (my !== seq || !input.isConnected) return;
-          items = zhMatch(q).slice(0, 8);
+          if (wiki && wiki.items && wiki.items.length) {
+            items = wiki.items.slice(0, 8).map(it => ({ word: it.word, meaning: it.meaning || '' }));
+          } else {
+            await loadAllDict();
+            if (my !== seq || !input.isConnected) return;
+            items = zhMatch(q).slice(0, 8);
+          }
         } else {
         const q = input.value;
         if (DL && DL.normWord(q).length >= 2) {
@@ -2027,14 +2130,16 @@ const SHARE_CARDS = [
   function extLinks(word) {
     const DL = window.DictLookup;
     const slug = encodeURIComponent((DL ? DL.normWord(word) : String(word || '')).replace(/ /g, '-'));
-    const ox = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + slug;
+    const ox = oxfordHref(DL ? DL.normWord(word) : String(word || '').trim());
     const co = 'https://www.collinsdictionary.com/dictionary/english/' + slug;
-    return `<a class="lookup-ext" href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a><a class="lookup-ext" href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a>`;
+    return `<a class="lookup-ext oxford-btn" href="${ox}" target="_blank" rel="noopener">牛津</a><a class="lookup-ext" href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a>`;
   }
   function renderHit(entry, kind) {
     const body = $app.querySelector('#lookup-body');
     if (!body || !entry) return;
-    body.innerHTML = `<div class="card lookup-card">${detailHtml(entry)}<div class="lookup-actions"><button type="button" class="primary" id="lookup-add">加入生词本</button><button type="button" class="ghost" id="lookup-say">发音</button>${extLinks(entry.word)}</div>${kind === 'dict' ? '<p class="hint">来源：ECDICT（MIT）</p>' : ''}</div>`;
+    body.innerHTML = `<div class="card lookup-card">${detailHtml(entry)}<div class="lookup-actions"><button type="button" class="primary" id="lookup-add">加入生词本</button><button type="button" class="ghost" id="lookup-say">发音</button>${extLinks(entry.word)}</div>${kind === 'dict' ? '<p class="hint">来源：ECDICT（MIT）</p>' : ''}<div id="lookup-wiki"></div></div>`;
+    const head = body.querySelector('.dhead');
+    if (head && !head.querySelector('.oxford-btn')) head.insertAdjacentHTML('beforeend', ' ' + oxfordBtn(entry.word));
     const say = body.querySelector('#lookup-say');
     const add = body.querySelector('#lookup-add');
     if (say) say.onclick = () => speak(entry.word);
@@ -2044,6 +2149,20 @@ const SHARE_CARDS = [
       if (status === 'added' || status === 'queued') add.textContent = '已加入生词本';
       else if (status === 'learned') add.textContent = '已经学过了';
     };
+  }
+  async function fillWikiBlock(word, seq) {
+    const slot = () => $app.querySelector('#lookup-wiki');
+    if (!slot() || !word) return;
+    let wiki = null;
+    try { wiki = await wikiLookup(word); } catch (e) { wiki = null; }
+    if (seq !== lookupSeq || !slot()) return;
+    if (!wiki) { slot().innerHTML = ''; return; }
+    const defs = (wiki.defs || []).filter(Boolean);
+    const zhWords = (wiki.zhItems || []).filter(Boolean);
+    if (!defs.length && !zhWords.length) { slot().innerHTML = ''; return; }
+    const defHtml = defs.length ? `<ul class="wiki-defs">${defs.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : '';
+    const zhHtml = zhWords.length ? `<p class="wiki-zh">中文对应词：${zhWords.map(w => esc(w)).join('、')}</p>` : '';
+    slot().innerHTML = `<div class="wiki-block"><div class="ctitle">维基词典</div>${defHtml}${zhHtml}${wiktAttr(word)}</div>`;
   }
   function renderMiss(word, result) {
     const body = $app.querySelector('#lookup-body');
@@ -2064,7 +2183,7 @@ const SHARE_CARDS = [
     }
     let best = null;
     try { best = DL.bestBookHit(word, memoryLists()); } catch (e) { best = null; }
-    if (best && seq === lookupSeq) renderHit(best, 'book');
+    if (best && seq === lookupSeq) { renderHit(best, 'book'); fillWikiBlock(word, seq).catch(() => {}); }
     else if (seq === lookupSeq) {
       const body = $app.querySelector('#lookup-body');
       if (body) body.innerHTML = '<div class="card"><p class="hint">正在查找…</p></div>';
@@ -2077,7 +2196,7 @@ const SHARE_CARDS = [
           const again = DL.bestBookHit(word, memoryLists().concat(more));
           if (again && (!best || DL.richness(again) > DL.richness(best))) {
             const add = $app.querySelector('#lookup-add');
-            if (!add || add.textContent === '加入生词本') { best = again; renderHit(best, 'book'); }
+            if (!add || add.textContent === '加入生词本') { best = again; renderHit(best, 'book'); fillWikiBlock(word, seq).catch(() => {}); }
           }
         }
       }
@@ -2095,8 +2214,27 @@ const SHARE_CARDS = [
       }
     } catch (e) { found = { kind: 'miss', entry: null, hint: null, shardMissing: true }; }
     if (seq !== lookupSeq) return;
-    if (found && found.entry) renderHit(found.entry, found.kind === 'book' ? 'book' : 'dict');
-    else renderMiss(word, found || { entry: null, shardMissing: true, hint: null });
+    if ((!found || !found.entry) && /\s/.test(word)) {
+      try {
+        const phr = await loadDictShard('phrase');
+        if (seq !== lookupSeq) return;
+        const rows = phr && phr.rows;
+        const key = DL.normWord(word);
+        let row = null;
+        if (rows && key) {
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            if (r && DL.normWord(r[0]) === key) { row = r; break; }
+          }
+        }
+        if (row) found = { kind: 'dict', entry: DL.toEntry ? DL.toEntry(row) : { word: row[0], ipa: row[1] || '', pos: row[2] || '', meaning: row[3] || '', examples: [] }, hint: null, shardMissing: false };
+      } catch (e) {}
+    }
+    if (seq !== lookupSeq) return;
+    if (found && found.entry) {
+      renderHit(found.entry, found.kind === 'book' ? 'book' : 'dict');
+      fillWikiBlock(word, seq).catch(() => {});
+    } else renderMiss(word, found || { entry: null, shardMissing: true, hint: null });
   }
 
   views.home = function () {
@@ -2158,21 +2296,41 @@ const SHARE_CARDS = [
     bindLookup();
     const seq = ++lookupSeq;
     const body = () => $app.querySelector('#zhsearch-body');
-    const b0 = body();
-    if (b0) b0.innerHTML = '<div class="card"><p class="hint">词典加载中…</p></div>';
-    (async () => {
-      await loadAllDict();
-      if (seq !== lookupSeq || !body()) return;
-      const rs = zhMatch(query).slice(0, 50);
+    const paintRows = (rs, fromWiki) => {
       const title = `<div class="ctitle">中文查英：${esc(query)}</div>`;
-      if (!rs.length) { body().innerHTML = `<div class="card">${title}<p class="hint">没有释义包含该中文的词</p></div>`; return; }
-      body().innerHTML = `<div class="card">${title}${rs.map(r => `<div class="detail" data-w="${esc(r.word)}" role="button" tabindex="0"><div class="dhead">${sayBtn(r.word)}<b>${esc(r.word)}</b></div><div class="dmean zh">${esc(r.meaning)}</div></div>`).join('')}</div>`;
+      if (!rs.length) {
+        body().innerHTML = `<div class="card">${title}<p class="hint">没有释义包含该中文的词</p>${wiktAttr(query)}</div>`;
+        return;
+      }
+      body().innerHTML = `<div class="card zhsearch-list">${title}${rs.map(r => `<div class="detail zhsearch-row" data-w="${esc(r.word)}" role="button" tabindex="0"><div class="dhead">${sayBtn(r.word)}<b>${esc(r.word)}</b>${oxfordBtn(r.word)}</div><div class="dmean zh">${esc(r.meaning || '')}</div></div>`).join('')}${wiktAttr(query)}</div>`;
       body().querySelectorAll('[data-w]').forEach(row => {
-        const open = e => { if (e.target.closest && e.target.closest('[data-speak]')) return; openLookup(row.getAttribute('data-w')); };
+        const open = e => {
+          if (e.target.closest && (e.target.closest('[data-speak]') || e.target.closest('.oxford-btn') || e.target.closest('a'))) return;
+          openLookup(row.getAttribute('data-w'));
+        };
         row.onclick = open;
         row.onkeydown = e => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } };
       });
-    })().catch(() => { if (seq === lookupSeq && body()) body().innerHTML = `<div class="card"><div class="ctitle">中文查英：${esc(query)}</div><p class="hint">没有释义包含该中文的词</p></div>`; });
+    };
+    if (!query) {
+      const b0 = body();
+      if (b0) b0.innerHTML = '<div class="card"><p class="hint">请输入中文再查</p></div>';
+      return;
+    }
+    const b0 = body();
+    if (b0) b0.innerHTML = '<div class="card"><p class="hint">词典加载中…</p></div>';
+    (async () => {
+      let wiki = null;
+      try { wiki = await wikiLookup(query); } catch (e) { wiki = null; }
+      if (seq !== lookupSeq || !body()) return;
+      if (wiki && wiki.items && wiki.items.length) {
+        paintRows(wiki.items.slice(0, 50).map(it => ({ word: it.word, meaning: it.meaning || '', ipa: '', pos: '' })), true);
+        return;
+      }
+      await loadAllDict();
+      if (seq !== lookupSeq || !body()) return;
+      paintRows(zhMatch(query).slice(0, 50), false);
+    })().catch(() => { if (seq === lookupSeq && body()) body().innerHTML = `<div class="card"><div class="ctitle">中文查英：${esc(query)}</div><p class="hint">没有释义包含该中文的词</p>${wiktAttr(query)}</div>`; });
   };
 
   views.capture = function () {
@@ -2780,7 +2938,16 @@ const SHARE_CARDS = [
   views.home = function () { _home(); scheduleNotice(); };
 
   bindIme();
-  window.__ready = go((location.hash || '#home').slice(1).split('?')[0] in views ? location.hash.slice(1) : 'home');
+  (function bootFromHash() {
+    const raw = (location.hash || '#home').slice(1).split('?')[0];
+    const slash = raw.indexOf('/');
+    const view = slash < 0 ? raw : raw.slice(0, slash);
+    let arg;
+    if (view === 'zhsearch' && slash >= 0) {
+      try { arg = decodeURIComponent(raw.slice(slash + 1)); } catch (e) { arg = raw.slice(slash + 1); }
+    }
+    window.__ready = go(view in views ? view : 'home', view === 'zhsearch' ? arg : undefined);
+  })();
   if (window.DogverbAppSync && typeof window.DogverbAppSync.boot === 'function') {
     try { window.DogverbAppSync.boot(); } catch (e) { /* sync must not block learning */ }
   }

@@ -3,7 +3,7 @@ const CACHE = 'dog-verb-shell-v70';
 const DICT_CACHE = 'dog-verb-dict-v1';
 const SHELL = [
   './index.html',
-  './style.css?v=38',
+  './style.css?v=39',
   './splash.js?v=2',
   './dict-lookup.js?v=1',
   './app.js?v=58',
