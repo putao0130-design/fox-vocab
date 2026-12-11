@@ -898,23 +898,7 @@ function applyDaysPatch(book) {
     const table = window.EXAMPLE_ZH || {};
     return table[sentence] || '';
   }
-  function fallbackExampleZh(sentence, targetWord) {
-    const targetSet = new Set(C.wordCandidates(targetWord));
-    const re = /[A-Za-z][A-Za-z'-]*/g;
-    let last = 0, out = '', m;
-    while ((m = re.exec(sentence))) {
-      out += sentence.slice(last, m.index).replace(/\s+/g, '');
-      const cands = C.wordCandidates(m[0]);
-      const hit = findLocal(cands);
-      const gloss = hit && hit.meaning ? String(hit.meaning).split(/[；;，,]/)[0].trim() : m[0];
-      out += cands.some(c => targetSet.has(c)) ? '{' + gloss + '}' : gloss;
-      last = m.index + m[0].length;
-    }
-    out += sentence.slice(last).replace(/\s+/g, '');
-    if (!/\{[^{}]+\}/.test(out)) out += '（{' + (targetWord || '词') + '}）';
-    return out;
-  }
-  function zhRawFor(sentence, targetWord) { return exampleZhRaw(sentence) || fallbackExampleZh(sentence, targetWord); }
+  function zhRawFor(sentence) { return exampleZhRaw(sentence); }
   function zhEl(raw, reveal) {
     const shown = reveal ? C.revealExampleZh(raw) : C.maskExampleZh(raw);
     if (!shown) return '';
@@ -926,13 +910,10 @@ function applyDaysPatch(book) {
   }
   function exampleBlocks(w, reveal, opts) {
     return (w.examples || []).map(e => {
-      if (!opts) return `<div class="ex"><div class="sent"><div class="senten">${tokenSpans(e)}</div>${zhEl(zhRawFor(e, w.word), reveal)}</div></div>`;
       const en = typeof e === 'string' ? e : String((e && e.en) || '');
       const zhRaw = typeof e === 'string' ? exampleZhRaw(en) : String((e && e.zhRaw) || exampleZhRaw(en) || '');
-      const enHtml = opts.highlight ? highlightTarget(esc(en), w.word) : esc(en);
-      const zhHtml = zhRaw
-        ? zhEl(zhRaw, reveal)
-        : (opts.realZhOnly ? '' : zhEl(fallbackExampleZh(en, w.word), reveal));
+      const enHtml = (opts && opts.highlight) ? highlightTarget(esc(en), w.word) : (opts ? esc(en) : tokenSpans(en));
+      const zhHtml = zhRaw ? zhEl(zhRaw, reveal) : '';
       return `<div class="ex"><div class="sent"><div class="senten">${enHtml}</div>${zhHtml}</div></div>`;
     }).join('');
   }
@@ -2055,7 +2036,7 @@ const SHARE_CARDS = [
   const wiki = encodeURIComponent(norm.replace(/ /g, '_'));
   const ox = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + slug;
   const co = 'https://www.collinsdictionary.com/dictionary/english/' + slug;
-  return `<p class="ext-links">去外部词典看全文：<a href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a> · <a href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a> · <a href="https://en.wiktionary.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://en.wikipedia.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
+  return `<p class="ext-links">外部词典：<a href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a> · <a href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a> · <a href="https://en.wiktionary.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://en.wikipedia.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
   }
   /* ================= 外部搜索 ================= */
 
@@ -2131,7 +2112,7 @@ const SHARE_CARDS = [
   注意：柯林斯对爬虫返回 403，链接要在真浏览器里验收；若路径不对，改用柯林斯站内搜索 URL。 */
   function extLinksZh(q) {
   const slug = encodeURIComponent(q);
-  return `<p class="ext-links">去外部词典看全文：<a href="https://www.collinsdictionary.com/dictionary/chinese-english/${slug}" target="_blank" rel="noopener noreferrer">柯林斯汉英</a> · <a href="https://zh.wiktionary.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://zh.wikipedia.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
+  return `<p class="ext-links">外部词典：<a href="https://www.collinsdictionary.com/dictionary/chinese-english/${slug}" target="_blank" rel="noopener noreferrer">柯林斯汉英</a> · <a href="https://zh.wiktionary.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://zh.wikipedia.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
   }
 
   /* 中文搜词书：释义里含查询词的英文词，释义越短越靠前 */
