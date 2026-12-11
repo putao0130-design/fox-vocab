@@ -388,3 +388,18 @@ textarea{margin-top:12px;resize:vertical}
 .rvcount{margin-left:8px;font-weight:700;font-variant-numeric:tabular-nums}
 .rvcount.low{color:#c0392b;animation:rvpulse 1s infinite}
 @keyframes rvpulse{50%{opacity:.4}}
+
+/* 搜索改造（2026-12-10）：外部词典/百科结果区 + 中文搜词书结果。
+   追加到 style.css 末尾；颜色用现有主题变量，如与 .card 间距重复请自行微调。 */
+.ext-card{margin-top:12px}
+.ext-title{font-weight:700;margin-bottom:8px;color:var(--color-primary)}
+.ext-mean{margin:8px 0}
+.ext-def{margin:4px 0;line-height:1.55}
+.ext-ex{display:block;color:#7A6E66;font-style:italic;margin-top:2px}
+.ext-src{margin-top:8px}
+.ext-more{margin:8px 0 0}
+.ext-more a{color:var(--color-primary);font-weight:700;text-decoration:none}
+.ext-pre{white-space:pre-line}
+.zh-hits{display:flex;flex-direction:column;gap:6px}
+.zh-hit{display:flex;justify-content:space-between;align-items:baseline;gap:12px;text-align:left;padding:10px 12px;border:1px solid var(--color-line);border-radius:12px;background:var(--color-bg);cursor:pointer;font:inherit}
+.zh-hit .zh{color:#7A6E66}
