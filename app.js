@@ -2001,6 +2001,23 @@ const SHARE_CARDS = [
       return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}</div><div class="dmean"><span class="tag">${esc(w.pos || '')}</span> ${esc(w.meaning || '')}</div></div>`;
     }
   }
+  function detailLookup(w, kind) {
+  return `<div class="detail lookup-detail">` +
+  `<div class="dhead lookup-head"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}` +
+  `<span class="lookup-head-actions"><button type="button" class="primary sm" id="lookup-add">加入生词本</button></span></div>` +
+  meaningBlock(w, false) +
+  coreBlock(w) +
+  exampleBlocks(w, true) +
+  etymologyBlock(w.word) +
+  (kind === 'dict'? '<p class="hint">来源：ECDICT（MIT）</p>': '') +
+  `</div>`;
+  }
+  function extFold(title, inner, src) {
+  return `<details class="card ext-card ext-fold"><summary>${esc(title)}</summary>${inner}${src? `<p class="hint ext-src">${esc(src)}</p>`: ''}</details>`;
+  }
+  function zhHitRow(w) {
+  return `<button type="button" class="zh-hit" data-w="${esc(w.word)}"><b>${esc(w.word)}</b>${w.ipa? `<span class="ipa">${esc(w.ipa)}</span>`: ''}<span class="zh">${esc(w.meaning)}</span></button>`;
+  }
   function extLinks(word) {
   const DL = window.DictLookup;
   const norm = DL? DL.normWord(word): String(word || '');
@@ -2008,7 +2025,7 @@ const SHARE_CARDS = [
   const wiki = encodeURIComponent(norm.replace(/ /g, '_'));
   const ox = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + slug;
   const co = 'https://www.collinsdictionary.com/dictionary/english/' + slug;
-  return `<a class="lookup-ext" href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a><a class="lookup-ext" href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a><a class="lookup-ext" href="https://en.wiktionary.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基词典</a><a class="lookup-ext" href="https://en.wikipedia.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基百科</a>`;
+  return `<p class="ext-links">去外部词典看全文：<a href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a> · <a href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a> · <a href="https://en.wiktionary.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://en.wikipedia.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
   }
   /* ================= 外部搜索 ================= */
 
@@ -2040,7 +2057,7 @@ const SHARE_CARDS = [
   defs.map(d => `<p class="ext-def">${esc(d.definition || '')}${d.example? `<span class="ext-ex">“${esc(d.example)}”</span>`: ''}</p>`).join('') + '</div>';
   }
   if (!rows) return '';
-  return extCard('英文释义' + (phon? ' ' + phon: ''), rows, '来源：Free Dictionary API（Wiktionary 数据）');
+  return extFold('英文释义' + (phon? ' ' + phon: '') + '（点开）', rows, '来源：Free Dictionary API（Wiktionary 数据）');
   }
 
   /* 维基百科摘要（中/英） */
@@ -2051,7 +2068,9 @@ const SHARE_CARDS = [
   const text = data.extract.length > limit? data.extract.slice(0, limit) + '…': data.extract;
   const page = data.content_urls && data.content_urls.desktop && data.content_urls.desktop.page;
   const link = page? `<p class="ext-more"><a href="${esc(page)}" target="_blank" rel="noopener noreferrer">在维基百科看全文 →</a></p>`: '';
-  return extCard('维基百科 · ' + (data.title || title), `<p class="ext-def">${esc(text)}</p>${link}`, '');
+  const inner = `<p class="ext-def">${esc(text)}</p>${link}`;
+  if (lang === 'en') return extFold('维基百科 · ' + (data.title || title) + '（英文，点开）', inner, '');
+  return extCard('维基百科 · ' + (data.title || title), inner, '');
   }
 
   /* 英文维基词典的中文释义（复用已有的 fetchDict / C.parseWiktionaryEntry）。
@@ -2082,9 +2101,7 @@ const SHARE_CARDS = [
   注意：柯林斯对爬虫返回 403，链接要在真浏览器里验收；若路径不对，改用柯林斯站内搜索 URL。 */
   function extLinksZh(q) {
   const slug = encodeURIComponent(q);
-  return `<a class="lookup-ext" href="https://www.collinsdictionary.com/dictionary/chinese-english/${slug}" target="_blank" rel="noopener noreferrer">柯林斯汉英</a>` +
-  `<a class="lookup-ext" href="https://zh.wiktionary.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基词典</a>` +
-  `<a class="lookup-ext" href="https://zh.wikipedia.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基百科</a>`;
+  return `<p class="ext-links">去外部词典看全文：<a href="https://www.collinsdictionary.com/dictionary/chinese-english/${slug}" target="_blank" rel="noopener noreferrer">柯林斯汉英</a> · <a href="https://zh.wiktionary.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://zh.wikipedia.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
   }
 
   /* 中文搜词书：释义里含查询词的英文词，释义越短越靠前 */
@@ -2100,11 +2117,6 @@ const SHARE_CARDS = [
   return hits.slice(0, cap || 20);
   }
 
-  function zhLocalHtml(q, hits) {
-  if (!hits.length) return '';
-  const rows = hits.map(w => `<button type="button" class="zh-hit" data-w="${esc(w.word)}"><b>${esc(w.word)}</b><span class="zh">${esc(w.meaning)}</span></button>`).join('');
-  return `<div class="card ext-card"><div class="ext-title">我的词书里 · 含「${esc(q)}」的词</div><div class="zh-hits">${rows}</div></div>`;
-  }
 
   /* 外部结果区：各来源独立加载、独立失败，好了就逐个出现 */
   function paintExtSections(seq, jobs) {
@@ -2153,14 +2165,16 @@ const SHARE_CARDS = [
 
   /* 中文查询：词书内含该中文释义的词 + 外部中文词典/百科 */
   async function fillLookupZh(q, seq) {
-  const linksCard = `<div class="card ext-card"><div class="ext-title">去外部词典查「${esc(q)}」</div><div class="lookup-actions">${extLinksZh(q)}</div></div>`;
   let hits = searchZhInLists(q, memoryLists(), 20);
   const paint = () => {
   if (seq!== lookupSeq) return;
   const m = lookupMain();
   if (!m) return;
-  m.innerHTML = (zhLocalHtml(q, hits) ||
-  `<div class="card ext-card"><p class="hint">你的词书里没有释义含「${esc(q)}」的词，外部结果在下面。</p></div>`) + linksCard;
+  m.innerHTML = `<div class="card ext-card"><div class="ext-title">「${esc(q)}」的英文对应词</div>` +
+  (hits.length
+  ? `<div class="zh-hits">${hits.map(zhHitRow).join('')}</div>`
+  : `<p class="hint">你的词书里没有释义含「${esc(q)}」的词，外部结果在下面。</p>`) +
+  `${extLinksZh(q)}</div>`;
   m.querySelectorAll('.zh-hit').forEach(b => { b.onclick = () => openLookup(b.getAttribute('data-w'));});
   };
   paint();
@@ -2175,10 +2189,11 @@ const SHARE_CARDS = [
   function renderHit(entry, kind) {
   const body = lookupMain();
   if (!body ||!entry) return;
-  body.innerHTML = `<div class="card lookup-card">${detailHtml(entry)}<div class="lookup-actions"><button type="button" class="primary" id="lookup-add">加入生词本</button><button type="button" class="ghost" id="lookup-say">发音</button>${extLinks(entry.word)}</div>${kind === 'dict'? '<p class="hint">来源：ECDICT（MIT）</p>': ''}</div>`;
-  const say = body.querySelector('#lookup-say');
+  let inner;
+  try { inner = detailLookup(entry, kind);}
+  catch (e) { inner = detailHtml(entry);}
+  body.innerHTML = `<div class="card lookup-card">${inner}${extLinks(entry.word)}</div>`;
   const add = body.querySelector('#lookup-add');
-  if (say) say.onclick = () => speak(entry.word);
   if (add) add.onclick = () => {
   let status = '';
   try { status = commitAdd(entry) || '';} catch (e) { status = '';}
@@ -2192,7 +2207,7 @@ const SHARE_CARDS = [
   const DL = window.DictLookup;
   const hint = result && result.hint;
   const note = DL? DL.offlineNote(result): '';
-  body.innerHTML = `<div class="card lookup-empty" id="lookup-miss"><h2>词书里没有这个词</h2><p>「${esc(word)}」不在你的词书和离线词库里，外部词典和百科的结果在下面。</p>${hint? `<button type="button" class="primary" id="lookup-hint">你是不是要找 ${esc(hint)}？</button>`: ''}${note? `<p class="hint" id="lookup-offline">${esc(note)}</p>`: ''}<div class="lookup-actions">${extLinks(word)}</div></div>`;
+  body.innerHTML = `<div class="card lookup-empty" id="lookup-miss"><h2>词书里没有这个词</h2><p>「${esc(word)}」不在你的词书和离线词库里，外部词典和百科的结果在下面。</p>${hint? `<button type="button" class="primary" id="lookup-hint">你是不是要找 ${esc(hint)}？</button>`: ''}${note? `<p class="hint" id="lookup-offline">${esc(note)}</p>`: ''}${extLinks(word)}</div>`;
   const hb = body.querySelector('#lookup-hint');
   if (hb) hb.onclick = () => openLookup(hint);
   }
