@@ -924,8 +924,17 @@ function applyDaysPatch(book) {
   function clozePrompt(clozeText, zhRaw, hintHtml, tipInDock) {
     return `<div class="sent"><div class="senten">${tokenSpans(clozeText)}</div>${zhEl(zhRaw, false)}</div>${tipInDock ? '' : SENT_TIP_HTML}${hintHtml}`;
   }
-  function exampleBlocks(w, reveal) {
-    return (w.examples || []).map(e => `<div class="ex"><div class="sent"><div class="senten">${tokenSpans(e)}</div>${zhEl(zhRawFor(e, w.word), reveal)}</div></div>`).join('');
+  function exampleBlocks(w, reveal, opts) {
+    return (w.examples || []).map(e => {
+      if (!opts) return `<div class="ex"><div class="sent"><div class="senten">${tokenSpans(e)}</div>${zhEl(zhRawFor(e, w.word), reveal)}</div></div>`;
+      const en = typeof e === 'string' ? e : String((e && e.en) || '');
+      const zhRaw = typeof e === 'string' ? exampleZhRaw(en) : String((e && e.zhRaw) || exampleZhRaw(en) || '');
+      const enHtml = opts.highlight ? highlightTarget(esc(en), w.word) : esc(en);
+      const zhHtml = zhRaw
+        ? zhEl(zhRaw, reveal)
+        : (opts.realZhOnly ? '' : zhEl(fallbackExampleZh(en, w.word), reveal));
+      return `<div class="ex"><div class="sent"><div class="senten">${enHtml}</div>${zhHtml}</div></div>`;
+    }).join('');
   }
   function ensureBookArrays() {
     const b = bs();
@@ -2001,13 +2010,34 @@ const SHARE_CARDS = [
       return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}</div><div class="dmean"><span class="tag">${esc(w.pos || '')}</span> ${esc(w.meaning || '')}</div></div>`;
     }
   }
+  /* 英文例句里高亮目标词（含常见变形）。入参是已 esc 过的句子。 */
+  function highlightTarget(html, word) {
+  const base = String(word || '').toLowerCase();
+  if (!base) return html;
+  const forms = [base, base + 's', base + 'es', base + 'ed', base + 'd', base + 'ing'];
+  if (base.endsWith('e')) forms.push(base.slice(0, -1) + 'ing');
+  if (base.endsWith('y')) forms.push(base.slice(0, -1) + 'ies', base.slice(0, -1) + 'ied');
+  forms.sort((a, b) => b.length - a.length);
+  const re = new RegExp('\\b(' + forms.join('|') + ')\\b', 'gi');
+  return html.replace(re, '<mark class="ex-target">$1</mark>');
+  }
+
+  /* 与上一版的区别：简明释义里核心义项标红；例句传 opts
+  （高亮目标词 + 只显示真译文）。 */
   function detailLookup(w, kind) {
+  let gloss = meaningBlock(w, false);
+  const core = (typeof C!== 'undefined' && C.coreOf)? C.coreOf(w.word): null;
+  const key = core && (core.senses || []).find(s => s.key);
+  if (key && key.gloss && gloss.indexOf(key.gloss)!== -1) {
+  const g = key.gloss.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  gloss = gloss.replace(new RegExp(g), '<b class="key-gloss">' + esc(key.gloss) + '</b>');
+  }
   return `<div class="detail lookup-detail">` +
   `<div class="dhead lookup-head"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}` +
   `<span class="lookup-head-actions"><button type="button" class="primary sm" id="lookup-add">加入生词本</button></span></div>` +
-  meaningBlock(w, false) +
+  gloss +
   coreBlock(w) +
-  exampleBlocks(w, true) +
+  exampleBlocks(w, true, { highlight: true, realZhOnly: true}) +
   etymologyBlock(w.word) +
   (kind === 'dict'? '<p class="hint">来源：ECDICT（MIT）</p>': '') +
   `</div>`;

@@ -421,3 +421,19 @@ textarea{margin-top:12px;resize:vertical}
 
 /* 中文搜词对应词行里的音标 */
 .zh-hit .ipa { color: #7A6E66; font-size: 13px; }
+
+/* Dog Verb 搜索界面微调样式（2026-12-11 第二版）
+   追加到 style.css 末尾，放在上一版 search-ui-fix.css 内容之后 */
+
+/* 词头一行放下：单词和按钮不压缩，音标太长时省略 */
+.lookup-head { flex-wrap: nowrap; }
+.lookup-head b { flex: none; }
+.lookup-head .ipa { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lookup-head-actions { flex: none; }
+.lookup-head-actions button { font-size: 13px; padding: 6px 10px; white-space: nowrap; }
+
+/* 简明释义里的核心义项标红 */
+.key-gloss { color: #C0392B; }
+
+/* 英文例句里目标词高亮 */
+mark.ex-target { background: transparent; color: var(--color-primary); font-weight: 700; }
