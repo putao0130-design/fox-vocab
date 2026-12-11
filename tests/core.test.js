@@ -313,34 +313,58 @@ for (const line of [ieltsHead, ielts.description, kyHead, kaoyan.description, an
 assert.ok(!ieltsHead.includes('KyleBing') && !ielts.description.includes('KyleBing'));
 const indexHtml = fs.readFileSync(nodePath.join(__dirname, '../index.html'), 'utf8');
 const sw = fs.readFileSync(nodePath.join(__dirname, '../sw.js'), 'utf8');
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v63'"));
-assert.ok(sw.includes('./app.js?v=54'));
-assert.ok(sw.includes('./style.css?v=38') && sw.includes('./splash.js?v=2') && sw.includes('./data/core.js?v=1') && sw.includes('./core.js?v=36') && sw.includes('./dict-lookup.js?v=1'));
-assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v63'") && !sw.includes('Official Pages is at'));
-assert.ok(indexHtml.includes('style.css?v=38') && indexHtml.includes('core.js?v=36') && indexHtml.includes('app.js?v=54') && indexHtml.includes('sw.js?v=53') && indexHtml.includes('sync-app.js?v=43') && indexHtml.includes('client-adapter.js?v=42'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v71'"));
+assert.ok(sw.includes('./app.js?v=58'));
+assert.ok(sw.includes('./style.css?v=39') && sw.includes('./splash.js?v=2') && sw.includes('./data/core.js?v=2') && sw.includes('./core.js?v=36') && sw.includes('./dict-lookup.js?v=1'));
+assert.ok(sw.includes("const CACHE = 'dog-verb-shell-v71'") && !sw.includes('Official Pages is at'));
+assert.ok(indexHtml.includes('style.css?v=39') && indexHtml.includes('core.js?v=36') && indexHtml.includes('app.js?v=58') && indexHtml.includes('sw.js?v=61') && indexHtml.includes('sync-app.js?v=47') && indexHtml.includes('client-adapter.js?v=43'));
 assert.ok(!indexHtml.includes('style.css?v=31') && !indexHtml.includes('core.js?v=31') && !indexHtml.includes('app.js?v=35') && !indexHtml.includes('sw.js?v=36'));
 assert.ok(indexHtml.includes('data/senses.js?v=32') && sw.includes('./data/senses.js?v=32'));
-assert.ok(indexHtml.includes('data/core.js?v=1') && indexHtml.indexOf('data/senses.js?v=32') < indexHtml.indexOf('data/core.js?v=1') && indexHtml.indexOf('data/core.js?v=1') < indexHtml.indexOf('core.js?v=36'));
+assert.ok(indexHtml.includes('data/core.js?v=2') && indexHtml.indexOf('data/senses.js?v=32') < indexHtml.indexOf('data/core.js?v=2') && indexHtml.indexOf('data/core.js?v=2') < indexHtml.indexOf('core.js?v=36'));
 assert.ok(indexHtml.includes('data/books-index.js?v=44') && sw.includes('./data/books-index.js?v=44'));
-assert.ok(indexHtml.includes('data/notice.js?v=47') && sw.includes('./data/notice.js?v=47'));
-assert.ok(indexHtml.indexOf('data/notice.js?v=47') < indexHtml.indexOf('app.js?v=54'));
+assert.ok(indexHtml.includes('data/notice.js?v=48') && sw.includes('./data/notice.js?v=48'));
+assert.ok(indexHtml.indexOf('data/notice.js?v=48') < indexHtml.indexOf('app.js?v=58'));
 assert.ok(indexHtml.includes('data/book-ielts-days.js?v=1'));
-assert.ok(indexHtml.indexOf('data/books-index.js?v=44') < indexHtml.indexOf('data/book-ielts-days.js?v=1') && indexHtml.indexOf('data/book-ielts-days.js?v=1') < indexHtml.indexOf('app.js?v=54'));
+assert.ok(indexHtml.indexOf('data/books-index.js?v=44') < indexHtml.indexOf('data/book-ielts-days.js?v=1') && indexHtml.indexOf('data/book-ielts-days.js?v=1') < indexHtml.indexOf('app.js?v=58'));
 global.window = global.window || {};
 require('../data/notice.js');
-assert.strictEqual(window.DV_NOTICE.version, '7.0.1');
+assert.strictEqual(window.DV_NOTICE.version, '8.0');
+assert.notStrictEqual(window.DV_NOTICE.version, '7.0.1');
 assert.strictEqual(window.DV_NOTICE.body[0], '尊敬的内测用户，');
 assert.strictEqual(window.DV_NOTICE.body[1], '您好');
-assert.ok(window.DV_NOTICE.body[2].includes('修复三处') && !window.DV_NOTICE.body[2].includes('修复一处'));
-assert.ok(window.DV_NOTICE.body.some(l => l.startsWith('N1 ')));
-assert.ok(window.DV_NOTICE.body.some(l => l.startsWith('N2 ')));
-assert.ok(window.DV_NOTICE.body.some(l => l.startsWith('N3 ')));
-assert.ok(window.DV_NOTICE.body.some(l => l.startsWith('F2 ')));
-assert.ok(window.DV_NOTICE.body.some(l => l.startsWith('F1 ')));
-assert.ok(window.DV_NOTICE.body.some(l => l.startsWith('F3 ')));
-assert.strictEqual(window.DV_NOTICE.tag, '内测版本 V7.0');
-assert.strictEqual(window.DV_NOTICE.body.length, 12);
-assert.strictEqual(window.DV_NOTICE.time, '2026 年 12 月 04 日　12:54');
+assert.ok(window.DV_NOTICE.body[2].includes('V8.0') && window.DV_NOTICE.body[2].includes('修复两处') && !window.DV_NOTICE.body[2].includes('修复三处'));
+// renderNotice strips /^([NF])([0-9]+)/ and inserts "N1: " itself, so the stored line has no colon and no space after the marker.
+const noticeVisible = [
+  '尊敬的内测用户，',
+  '您好',
+  '本周版本更新至 V8.0，本次更新三处、修复两处：',
+  'N1: 新增中英搜索，首页搜索框英文、中文都能搜。搜英文词先看简明中文释义，再看核心象义和双语例句，例句里的目标词会高亮；词书里没有的词也能查到，英文释义和维基百科介绍直接显示，可一键加入生词本、跳转牛津和柯林斯看全文。搜中文会列出对应的英文词，点进去就是详情',
+  'N2: 新增“核心象义”卡片：给单词配一个画面场景，把几个意思装进同一个画面里记，比如 remind 是“闹钟响了，把忘掉的事拉回脑子里”；考试重点义项标红。第一批已经上线，之后每天都会新增',
+  'N3: 新词卡片原声播放 3 次，学新词时听清发音再记',
+  'F1: 修复电脑端与手机端同步问题，学习进度两边自动一致，不用再手动同步',
+  'F2: 例句下面逐词硬翻的假中文已去掉，没有现成译文的例句只显示英文，不再误导',
+  '诚邀您开启今日学习并参与测试，验证功能与效果。',
+  '有问题或者想要什么新功能，欢迎回邮件：putao0130@gmail.com 告诉我们。',
+  '祝背词愉快！🐾'
+];
+function noticeRenderText(para) {
+  const item = /^([NF])([0-9]+)/.exec(para);
+  if (!item) return para;
+  return item[1] + item[2] + ': ' + para.slice(item[0].length);
+}
+assert.deepStrictEqual(window.DV_NOTICE.body.map(noticeRenderText), noticeVisible);
+for (const prefix of ['N1', 'N2', 'N3', 'F1', 'F2']) {
+  const line = window.DV_NOTICE.body.find(l => l.startsWith(prefix));
+  assert.ok(line && !line.startsWith(prefix + ':') && !line.startsWith(prefix + ' '), prefix);
+}
+assert.ok(window.DV_NOTICE.body[4].includes('\u201c核心象义\u201d') && window.DV_NOTICE.body[4].includes('\u201c闹钟响了，把忘掉的事拉回脑子里\u201d'));
+assert.ok(!window.DV_NOTICE.body.some(l => l.startsWith('F3')));
+assert.strictEqual(window.DV_NOTICE.tag, '内测版本 V8.0');
+assert.strictEqual(window.DV_NOTICE.title, '本周内测版本已更新');
+assert.deepStrictEqual(window.DV_NOTICE.sign, ['伟大的开发者']);
+assert.strictEqual(window.DV_NOTICE.body.length, 11);
+assert.strictEqual(window.DV_NOTICE.time, '2026年12月11日 11:19');
+assert.strictEqual(window.DV_NOTICE.mail, 'putao0130@gmail.com');
 
 assert.ok(!indexHtml.includes('?v=29') && !sw.includes('?v=29') && !sw.includes('shell-v29'));
 assert.ok(!indexHtml.includes('?v=28') && !sw.includes('?v=28') && !sw.includes('shell-v28'));

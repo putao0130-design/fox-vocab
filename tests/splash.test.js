@@ -290,14 +290,14 @@ const flush = () => new Promise(r => setImmediate(r));
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   assert.ok(html.indexOf('splash.js?v=2') > html.indexOf('<body>') && html.indexOf('splash.js?v=2') < html.indexOf('<nav id="nav"'));
   assert.ok(sw.includes('./splash.js?v=2'));
-  assert.ok(html.includes('style.css?v=38') && sw.includes('./style.css?v=38'));
-  assert.ok(html.includes('sw.js?v=53') && sw.includes("const CACHE = 'dog-verb-shell-v63'"));
+  assert.ok(html.includes('style.css?v=39') && sw.includes('./style.css?v=39'));
+  assert.ok(html.includes('sw.js?v=61') && sw.includes("const CACHE = 'dog-verb-shell-v71'"));
   assert.ok(!/SHELL = \[[\s\S]*\.mp4[\s\S]*\];/.test(sw.split('self.addEventListener')[0].split('const SHELL')[1]), 'mp4 not precached');
   assert.ok(css.includes('#dv-splash{position:fixed;inset:0') && css.includes('object-fit:contain') && !/#dv-splash[\s\S]*object-fit:cover/.test(css));
   assert.ok(css.includes('#FFFCF7') && css.includes('env(safe-area-inset-top)') && css.includes('env(safe-area-inset-right)'));
   for (const f of ['DogVerb_splash-final-10s_v3_9x16.mp4', 'DogVerb_splash-final-10s_v3_16x9.mp4']) assert.ok(fs.statSync(path.join(ROOT, 'assets/splash', f)).size > 1e6);
   assert.ok(splash.SRC_PORTRAIT.includes('assets/splash/') && fs.existsSync(path.join(ROOT, splash.SRC_PORTRAIT)) && fs.existsSync(path.join(ROOT, splash.SRC_LANDSCAPE)));
   // 钉子：开屏仍是 splash.js?v=2，且在导航之前。sync-app.js 不动。
-  assert.ok(html.includes('sync-app.js?v=43') && html.includes('app.js?v=54"') && html.includes('sync-prep.js?v=34'));
+  assert.ok(html.includes('sync-app.js?v=47') && html.includes('app.js?v=58"') && html.includes('sync-prep.js?v=34'));
   console.log('splash.test.js ok');
 })().catch(err => { console.error(err); process.exit(1); });
