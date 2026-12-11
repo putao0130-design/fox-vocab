@@ -894,6 +894,22 @@ function applyDaysPatch(book) {
     job.then(clear, clear);
     return job;
   }
+  let allDictJob = null;
+  function loadAllDict() { if (!allDictJob) allDictJob = Promise.all('abcdefghijklmnopqrstuvwxyz'.split('').map(loadDictShard)); return allDictJob; }
+  function zhMatch(q) {
+    const out = [];
+    const re = new RegExp('(^|[；;，,、:：\\s])' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    Object.keys(dictShards).forEach(k => { (dictShards[k] || []).forEach(r => { const zh = r[3]; if (!zh || zh.indexOf(q) < 0) return; out.push({ word: r[0], ipa: r[1], pos: r[2], meaning: zh, score: zh.indexOf(q) === 0 ? 0 : (re.test(zh) ? 1 : 2) }); }); });
+    out.sort((a, b) => a.score - b.score || a.word.length - b.word.length || a.word.localeCompare(b.word));
+    if (out.length < 4) {
+      let need = 4 - out.length;
+      const chars = [...new Set(q.split(''))];
+      const half = Math.ceil(chars.length / 2);
+      Object.keys(dictShards).forEach(k => { (dictShards[k] || []).forEach(r => { if (need <= 0) return; const zh = r[3]; if (!zh || out.some(o => o.word === r[0])) return; if (chars.filter(c => zh.indexOf(c) >= 0).length >= half) { out.push({ word: r[0], ipa: r[1], pos: r[2], meaning: zh, score: 3 }); need--; } }); });
+      out.sort((a, b) => a.score - b.score || a.word.length - b.word.length || a.word.localeCompare(b.word));
+    }
+    return out;
+  }
   function exampleZhRaw(sentence) {
     const table = window.EXAMPLE_ZH || {};
     return table[sentence] || '';
@@ -1331,7 +1347,7 @@ function applyDaysPatch(book) {
 
   // ---------- 视图 ----------
   const views = {};
-  const TAB_OF = { home: 'home', study: 'study', learn: 'study', review: 'study', preview: 'study', practice: 'practice', sentence: 'practice', pet: 'pet', me: 'me', words: 'me', settings: 'me', books: 'me', capture: 'home', lookup: 'home' };
+  const TAB_OF = { home: 'home', study: 'study', learn: 'study', review: 'study', preview: 'study', practice: 'practice', sentence: 'practice', pet: 'pet', me: 'me', words: 'me', settings: 'me', books: 'me', capture: 'home', lookup: 'home', zhsearch: 'home' };
   let navSeq = 0;
   function go(v, arg) {
     if (!(v in views)) v = 'home';
@@ -1944,7 +1960,7 @@ const SHARE_CARDS = [
   window.__renderQuoteCard = dayKey => renderQuoteCard(dayKey || today());
 
   function lookupBar(value) {
-    return `<form class="lookup-bar" id="lookup-bar" role="search"><label class="lookup-field"><span class="lookup-ico" aria-hidden="true">🔍</span><input id="lookup-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="搜索任意英文单词" value="${esc(value || '')}" aria-label="搜索任意英文单词" aria-autocomplete="list" aria-controls="lookup-suggest"></label><ul class="lookup-suggest" id="lookup-suggest" role="listbox" hidden></ul></form>`;
+    return `<form class="lookup-bar" id="lookup-bar" role="search"><label class="lookup-field"><span class="lookup-ico" aria-hidden="true">🔍</span><input id="lookup-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="搜索英文单词，或输入中文查英文" value="${esc(value || '')}" aria-label="搜索英文单词，或输入中文查英文" aria-autocomplete="list" aria-controls="lookup-suggest"></label><ul class="lookup-suggest" id="lookup-suggest" role="listbox" hidden></ul></form>`;
   }
   function openLookup(raw) {
     const DL = window.DictLookup;
@@ -1963,6 +1979,14 @@ const SHARE_CARDS = [
       const my = ++seq;
       let items = [];
       try {
+        const q = input.value.trim();
+        if (/[\u4e00-\u9fff]/.test(q)) {
+          list.hidden = false;
+          list.innerHTML = '<li class="hint">词典加载中…</li>';
+          await loadAllDict();
+          if (my !== seq || !input.isConnected) return;
+          items = zhMatch(q).slice(0, 8);
+        } else {
         const q = input.value;
         if (DL && DL.normWord(q).length >= 2) {
           const letter = DL.shardKey(q);
@@ -1974,6 +1998,7 @@ const SHARE_CARDS = [
             rows = loaded && loaded.rows;
           }
           items = DL.suggest(q, memoryLists(), rows, 8);
+        }
         }
       } catch (e) { items = []; }
       if (my !== seq || !input.isConnected) return;
@@ -1988,6 +2013,7 @@ const SHARE_CARDS = [
     });
     form.addEventListener('submit', e => {
       if (e && e.preventDefault) e.preventDefault();
+      if (/[\u4e00-\u9fff]/.test(input.value.trim())) { go('zhsearch', input.value.trim()); return; }
       const typed = DL ? DL.normWord(input.value) : '';
       if (typed) openLookup(typed);
     });
@@ -2122,6 +2148,31 @@ const SHARE_CARDS = [
     bindLookup();
     const seq = ++lookupSeq;
     fillLookup(word, seq).catch(() => { if (seq === lookupSeq) renderMiss(word, { entry: null, shardMissing: true, hint: null }); });
+  };
+
+  views.zhsearch = function (raw) {
+    const query = String(raw || '').trim();
+    $app.innerHTML = `<div class="lookup-page"><div class="lookup-top"><button type="button" class="ghost sm" id="lookup-back">返回</button></div>${lookupBar(query)}<div id="zhsearch-body"></div></div>`;
+    const back = $app.querySelector('#lookup-back');
+    if (back) back.onclick = () => go('home');
+    bindLookup();
+    const seq = ++lookupSeq;
+    const body = () => $app.querySelector('#zhsearch-body');
+    const b0 = body();
+    if (b0) b0.innerHTML = '<div class="card"><p class="hint">词典加载中…</p></div>';
+    (async () => {
+      await loadAllDict();
+      if (seq !== lookupSeq || !body()) return;
+      const rs = zhMatch(query).slice(0, 50);
+      const title = `<div class="ctitle">中文查英：${esc(query)}</div>`;
+      if (!rs.length) { body().innerHTML = `<div class="card">${title}<p class="hint">没有释义包含该中文的词</p></div>`; return; }
+      body().innerHTML = `<div class="card">${title}${rs.map(r => `<div class="detail" data-w="${esc(r.word)}" role="button" tabindex="0"><div class="dhead">${sayBtn(r.word)}<b>${esc(r.word)}</b></div><div class="dmean zh">${esc(r.meaning)}</div></div>`).join('')}</div>`;
+      body().querySelectorAll('[data-w]').forEach(row => {
+        const open = e => { if (e.target.closest && e.target.closest('[data-speak]')) return; openLookup(row.getAttribute('data-w')); };
+        row.onclick = open;
+        row.onkeydown = e => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } };
+      });
+    })().catch(() => { if (seq === lookupSeq && body()) body().innerHTML = `<div class="card"><div class="ctitle">中文查英：${esc(query)}</div><p class="hint">没有释义包含该中文的词</p></div>`; });
   };
 
   views.capture = function () {
