@@ -338,12 +338,12 @@ const noticeVisible = [
   '尊敬的内测用户，',
   '您好',
   '本周版本更新至 V8.0，本次更新三处、修复两处：',
-  'N1: 新增中英搜索，首页搜索框英文、中文都能搜。搜英文词先看简明中文释义，再看核心象义和双语例句，例句里的目标词会高亮；词书里没有的词也能查到，英文释义和维基百科介绍直接显示，可一键加入生词本、跳转牛津和柯林斯看全文。搜中文会列出对应的英文词，点进去就是详情',
-  'N2: 新增“核心象义”卡片：给单词配一个画面场景，把几个意思装进同一个画面里记，比如 remind 是“闹钟响了，把忘掉的事拉回脑子里”；考试重点义项标红。第一批已经上线，之后每天都会新增',
-  'N3: 新词卡片原声播放 3 次，学新词时听清发音再记',
-  'F1: 修复电脑端与手机端同步问题，学习进度两边自动一致，不用再手动同步',
-  'F2: 例句下面逐词硬翻的假中文已去掉，没有现成译文的例句只显示英文，不再误导',
-  '诚邀您开启今日学习并参与测试，验证功能与效果。',
+  'N1: 新增中英搜索，英文、中文都能搜，词书里没有的词也能查，可一键加入生词本',
+  'N2: 新增“核心象义”卡片，一个画面记一个词，考试重点标红，每天新增',
+  'N3: 新词卡片原声播放 3 次，听清发音再记',
+  'F1: 修复电脑与手机同步，学习进度自动一致',
+  'F2: 例句下面的假中文已去掉，不再误导',
+  '诚邀您开启今日学习并参与测试。',
   '有问题或者想要什么新功能，欢迎回邮件：putao0130@gmail.com 告诉我们。',
   '祝背词愉快！🐾'
 ];
@@ -357,13 +357,13 @@ for (const prefix of ['N1', 'N2', 'N3', 'F1', 'F2']) {
   const line = window.DV_NOTICE.body.find(l => l.startsWith(prefix));
   assert.ok(line && !line.startsWith(prefix + ':') && !line.startsWith(prefix + ' '), prefix);
 }
-assert.ok(window.DV_NOTICE.body[4].includes('\u201c核心象义\u201d') && window.DV_NOTICE.body[4].includes('\u201c闹钟响了，把忘掉的事拉回脑子里\u201d'));
+assert.ok(window.DV_NOTICE.body[4].includes('\u201c核心象义\u201d') && !window.DV_NOTICE.body[4].includes('"核心象义"'));
 assert.ok(!window.DV_NOTICE.body.some(l => l.startsWith('F3')));
 assert.strictEqual(window.DV_NOTICE.tag, '内测版本 V8.0');
 assert.strictEqual(window.DV_NOTICE.title, '本周内测版本已更新');
 assert.deepStrictEqual(window.DV_NOTICE.sign, ['伟大的开发者']);
 assert.strictEqual(window.DV_NOTICE.body.length, 11);
-assert.strictEqual(window.DV_NOTICE.time, '2026年12月11日 11:19');
+assert.strictEqual(window.DV_NOTICE.time, '2026年12月11日 11:38');
 assert.strictEqual(window.DV_NOTICE.mail, 'putao0130@gmail.com');
 
 assert.ok(!indexHtml.includes('?v=29') && !sw.includes('?v=29') && !sw.includes('shell-v29'));
