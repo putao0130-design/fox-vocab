@@ -1181,7 +1181,7 @@ function applyDaysPatch(book) {
   }
   function detail(w, mode) {
     const gloss = mode === 'line' ? meaningLine(w, false) : meaningBlock(w, false);
-    return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> ${sayBtn(w.word)}</div>` + coreBlock(w) + gloss + etymologyBlock(w.word) + exampleBlocks(w, true) + '</div>';
+    return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> ${sayBtn(w.word)}</div>` + coreBlock(w) + gloss + etymologyBlock(w.word) + exampleBlocks(w, true, { realZhOnly: true }) + '</div>';
   }
   function gradeButtons(card) {
     const p = C.preview(card, now());
@@ -2033,17 +2033,17 @@ const SHARE_CARDS = [
   gloss = gloss.replace(new RegExp(g), '<b class="key-gloss">' + esc(key.gloss) + '</b>');
   }
   return `<div class="detail lookup-detail">` +
-  `<div class="dhead lookup-head"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}` +
-  `<span class="lookup-head-actions"><button type="button" class="primary sm" id="lookup-add">加入生词本</button></span></div>` +
+  `<div class="dhead lookup-head">` +
+  `<span class="lookup-word"><b>${esc(w.word)}</b> ${sayBtn(w.word)}</span>` +
+  `<span class="lookup-head-actions"><button type="button" class="primary sm" id="lookup-add">加入生词本</button></span>` +
+  (w.ipa? `<span class="ipa lookup-ipa">${esc(w.ipa)}</span>`: '') +
+  `</div>` +
   gloss +
   coreBlock(w) +
   exampleBlocks(w, true, { highlight: true, realZhOnly: true}) +
   etymologyBlock(w.word) +
   (kind === 'dict'? '<p class="hint">来源：ECDICT（MIT）</p>': '') +
   `</div>`;
-  }
-  function extFold(title, inner, src) {
-  return `<details class="card ext-card ext-fold"><summary>${esc(title)}</summary>${inner}${src? `<p class="hint ext-src">${esc(src)}</p>`: ''}</details>`;
   }
   function zhHitRow(w) {
   return `<button type="button" class="zh-hit" data-w="${esc(w.word)}"><b>${esc(w.word)}</b>${w.ipa? `<span class="ipa">${esc(w.ipa)}</span>`: ''}<span class="zh">${esc(w.meaning)}</span></button>`;
@@ -2087,7 +2087,7 @@ const SHARE_CARDS = [
   defs.map(d => `<p class="ext-def">${esc(d.definition || '')}${d.example? `<span class="ext-ex">“${esc(d.example)}”</span>`: ''}</p>`).join('') + '</div>';
   }
   if (!rows) return '';
-  return extFold('英文释义' + (phon? ' ' + phon: '') + '（点开）', rows, '来源：Free Dictionary API（Wiktionary 数据）');
+  return extCard('英文释义' + (phon? ' ' + phon: ''), rows, '来源：Free Dictionary API（Wiktionary 数据）');
   }
 
   /* 维基百科摘要（中/英） */
@@ -2099,7 +2099,7 @@ const SHARE_CARDS = [
   const page = data.content_urls && data.content_urls.desktop && data.content_urls.desktop.page;
   const link = page? `<p class="ext-more"><a href="${esc(page)}" target="_blank" rel="noopener noreferrer">在维基百科看全文 →</a></p>`: '';
   const inner = `<p class="ext-def">${esc(text)}</p>${link}`;
-  if (lang === 'en') return extFold('维基百科 · ' + (data.title || title) + '（英文，点开）', inner, '');
+  if (lang === 'en') return extCard('维基百科 · ' + (data.title || title) + '（英文）', inner, '');
   return extCard('维基百科 · ' + (data.title || title), inner, '');
   }
 

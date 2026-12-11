@@ -437,3 +437,18 @@ textarea{margin-top:12px;resize:vertical}
 
 /* 英文例句里目标词高亮 */
 mark.ex-target { background: transparent; color: var(--color-primary); font-weight: 700; }
+
+/* Dog Verb 搜索界面微调样式（2026-12-11 第三版）
+   追加到 style.css 末尾，放在第二版 search-ui-fix2.css 内容之后。
+   词头两行排版：第一行单词+发音+加入生词本，第二行音标完整显示。 */
+
+.lookup-head { flex-wrap: wrap; gap: 2px 8px; }
+.lookup-word { display: flex; align-items: center; gap: 8px; }
+.lookup-head .ipa { overflow: visible; text-overflow: clip; white-space: normal; }
+.lookup-ipa { flex-basis: 100%; font-size: 14px; color: #7A6E66; }
+
+/* 链接行一行放下，不让「百科」单独掉到第二行 */
+.ext-links { font-size: 12.5px; }
+
+/* 例句目标词高亮更明显（第二版的棕色太淡，看不出来） */
+mark.ex-target { background: #FCE8B2; color: inherit; padding: 0 2px; border-radius: 3px; }
