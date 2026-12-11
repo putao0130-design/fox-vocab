@@ -898,23 +898,7 @@ function applyDaysPatch(book) {
     const table = window.EXAMPLE_ZH || {};
     return table[sentence] || '';
   }
-  function fallbackExampleZh(sentence, targetWord) {
-    const targetSet = new Set(C.wordCandidates(targetWord));
-    const re = /[A-Za-z][A-Za-z'-]*/g;
-    let last = 0, out = '', m;
-    while ((m = re.exec(sentence))) {
-      out += sentence.slice(last, m.index).replace(/\s+/g, '');
-      const cands = C.wordCandidates(m[0]);
-      const hit = findLocal(cands);
-      const gloss = hit && hit.meaning ? String(hit.meaning).split(/[；;，,]/)[0].trim() : m[0];
-      out += cands.some(c => targetSet.has(c)) ? '{' + gloss + '}' : gloss;
-      last = m.index + m[0].length;
-    }
-    out += sentence.slice(last).replace(/\s+/g, '');
-    if (!/\{[^{}]+\}/.test(out)) out += '（{' + (targetWord || '词') + '}）';
-    return out;
-  }
-  function zhRawFor(sentence, targetWord) { return exampleZhRaw(sentence) || fallbackExampleZh(sentence, targetWord); }
+  function zhRawFor(sentence) { return exampleZhRaw(sentence); }
   function zhEl(raw, reveal) {
     const shown = reveal ? C.revealExampleZh(raw) : C.maskExampleZh(raw);
     if (!shown) return '';
@@ -924,8 +908,14 @@ function applyDaysPatch(book) {
   function clozePrompt(clozeText, zhRaw, hintHtml, tipInDock) {
     return `<div class="sent"><div class="senten">${tokenSpans(clozeText)}</div>${zhEl(zhRaw, false)}</div>${tipInDock ? '' : SENT_TIP_HTML}${hintHtml}`;
   }
-  function exampleBlocks(w, reveal) {
-    return (w.examples || []).map(e => `<div class="ex"><div class="sent"><div class="senten">${tokenSpans(e)}</div>${zhEl(zhRawFor(e, w.word), reveal)}</div></div>`).join('');
+  function exampleBlocks(w, reveal, opts) {
+    return (w.examples || []).map(e => {
+      const en = typeof e === 'string' ? e : String((e && e.en) || '');
+      const zhRaw = typeof e === 'string' ? exampleZhRaw(en) : String((e && e.zhRaw) || exampleZhRaw(en) || '');
+      const enHtml = (opts && opts.highlight) ? highlightTarget(esc(en), w.word) : (opts ? esc(en) : tokenSpans(en));
+      const zhHtml = zhRaw ? zhEl(zhRaw, reveal) : '';
+      return `<div class="ex"><div class="sent"><div class="senten">${enHtml}</div>${zhHtml}</div></div>`;
+    }).join('');
   }
   function ensureBookArrays() {
     const b = bs();
@@ -1172,7 +1162,7 @@ function applyDaysPatch(book) {
   }
   function detail(w, mode) {
     const gloss = mode === 'line' ? meaningLine(w, false) : meaningBlock(w, false);
-    return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> ${sayBtn(w.word)}</div>` + coreBlock(w) + gloss + etymologyBlock(w.word) + exampleBlocks(w, true) + '</div>';
+    return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> ${sayBtn(w.word)}</div>` + coreBlock(w) + gloss + etymologyBlock(w.word) + exampleBlocks(w, true, { realZhOnly: true }) + '</div>';
   }
   function gradeButtons(card) {
     const p = C.preview(card, now());
@@ -1944,53 +1934,56 @@ const SHARE_CARDS = [
   window.__renderQuoteCard = dayKey => renderQuoteCard(dayKey || today());
 
   function lookupBar(value) {
-    return `<form class="lookup-bar" id="lookup-bar" role="search"><label class="lookup-field"><span class="lookup-ico" aria-hidden="true">🔍</span><input id="lookup-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="搜索任意英文单词" value="${esc(value || '')}" aria-label="搜索任意英文单词" aria-autocomplete="list" aria-controls="lookup-suggest"></label><ul class="lookup-suggest" id="lookup-suggest" role="listbox" hidden></ul></form>`;
+  return `<form class="lookup-bar" id="lookup-bar" role="search"><label class="lookup-field"><span class="lookup-ico" aria-hidden="true">🔍</span><input id="lookup-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="搜索英文单词或中文" value="${esc(value || '')}" aria-label="搜索英文单词或中文" aria-autocomplete="list" aria-controls="lookup-suggest"></label><ul class="lookup-suggest" id="lookup-suggest" role="listbox" hidden></ul></form>`;
   }
   function openLookup(raw) {
-    const DL = window.DictLookup;
-    const word = DL ? DL.normWord(raw) : String(raw || '').trim().toLowerCase();
-    if (!word) return;
-    go('lookup', word);
+  const text = String(raw || '').trim();
+  if (!text) return;
+  if (hasCJK(text)) { go('lookup', text); return;}
+  const DL = window.DictLookup;
+  const word = DL? DL.normWord(text): text.toLowerCase();
+  if (word) go('lookup', word);
   }
   function bindLookup() {
-    const DL = window.DictLookup;
-    const form = $app.querySelector('#lookup-bar');
-    const input = $app.querySelector('#lookup-q');
-    const list = $app.querySelector('#lookup-suggest');
-    if (!form || !input || !list) return;
-    let timer = 0, seq = 0;
-    const paint = async () => {
-      const my = ++seq;
-      let items = [];
-      try {
-        const q = input.value;
-        if (DL && DL.normWord(q).length >= 2) {
-          const letter = DL.shardKey(q);
-          let rows = null;
-          if (letter && dictShards[letter]) rows = dictShards[letter];
-          else if (letter) {
-            const loaded = await loadDictShard(letter);
-            if (my !== seq || !input.isConnected) return;
-            rows = loaded && loaded.rows;
-          }
-          items = DL.suggest(q, memoryLists(), rows, 8);
-        }
-      } catch (e) { items = []; }
-      if (my !== seq || !input.isConnected) return;
-      if (!items.length) { list.hidden = true; list.innerHTML = ''; return; }
-      list.hidden = false;
-      list.innerHTML = items.map(it => `<li role="option"><button type="button" data-w="${esc(it.word)}"><b>${esc(it.word)}</b><span class="zh">${esc(it.meaning)}</span></button></li>`).join('');
-    };
-    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; paint().catch(() => {}); }, 80); });
-    list.addEventListener('click', e => {
-      const b = e.target.closest && e.target.closest('button[data-w]');
-      if (b) openLookup(b.getAttribute('data-w'));
-    });
-    form.addEventListener('submit', e => {
-      if (e && e.preventDefault) e.preventDefault();
-      const typed = DL ? DL.normWord(input.value) : '';
-      if (typed) openLookup(typed);
-    });
+  const DL = window.DictLookup;
+  const form = $app.querySelector('#lookup-bar');
+  const input = $app.querySelector('#lookup-q');
+  const list = $app.querySelector('#lookup-suggest');
+  if (!form ||!input ||!list) return;
+  let timer = 0, seq = 0;
+  const paint = async () => {
+  const my = ++seq;
+  let items = [];
+  try {
+  const q = input.value.trim();
+  if (hasCJK(q)) {
+  items = searchZhInLists(q, memoryLists(), 8);
+  } else if (DL && DL.normWord(q).length >= 2) {
+  const letter = DL.shardKey(q);
+  let rows = null;
+  if (letter && dictShards[letter]) rows = dictShards[letter];
+  else if (letter) {
+  const loaded = await loadDictShard(letter);
+  if (my!== seq ||!input.isConnected) return;
+  rows = loaded && loaded.rows;
+  }
+  items = DL.suggest(q, memoryLists(), rows, 8);
+  }
+  } catch (e) { items = [];}
+  if (my!== seq ||!input.isConnected) return;
+  if (!items.length) { list.hidden = true; list.innerHTML = ''; return;}
+  list.hidden = false;
+  list.innerHTML = items.map(it => `<li role="option"><button type="button" data-w="${esc(it.word)}"><b>${esc(it.word)}</b><span class="zh">${esc(it.meaning)}</span></button></li>`).join('');
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; paint().catch(() => {});}, 80);});
+  list.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('button[data-w]');
+  if (b) openLookup(b.getAttribute('data-w'));
+  });
+  form.addEventListener('submit', e => {
+  if (e && e.preventDefault) e.preventDefault();
+  if (input.value.trim()) openLookup(input.value);
+  });
   }
   function detailHtml(w) {
     try { return detail(w); }
@@ -1998,79 +1991,293 @@ const SHARE_CARDS = [
       return `<div class="detail"><div class="dhead"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa || '')}</span> ${sayBtn(w.word)}</div><div class="dmean"><span class="tag">${esc(w.pos || '')}</span> ${esc(w.meaning || '')}</div></div>`;
     }
   }
+  /* 英文例句里高亮目标词（含常见变形）。入参是已 esc 过的句子。 */
+  function highlightTarget(html, word) {
+  const base = String(word || '').toLowerCase();
+  if (!base) return html;
+  const forms = [base, base + 's', base + 'es', base + 'ed', base + 'd', base + 'ing'];
+  if (base.endsWith('e')) forms.push(base.slice(0, -1) + 'ing');
+  if (base.endsWith('y')) forms.push(base.slice(0, -1) + 'ies', base.slice(0, -1) + 'ied');
+  forms.sort((a, b) => b.length - a.length);
+  const re = new RegExp('\\b(' + forms.join('|') + ')\\b', 'gi');
+  return html.replace(re, '<mark class="ex-target">$1</mark>');
+  }
+
+  /* 与上一版的区别：简明释义里核心义项标红；例句传 opts
+  （高亮目标词 + 只显示真译文）。 */
+  function detailLookup(w, kind) {
+  let gloss = meaningBlock(w, false);
+  const core = (typeof C!== 'undefined' && C.coreOf)? C.coreOf(w.word): null;
+  const key = core && (core.senses || []).find(s => s.key);
+  if (key && key.gloss && gloss.indexOf(key.gloss)!== -1) {
+  const g = key.gloss.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  gloss = gloss.replace(new RegExp(g), '<b class="key-gloss">' + esc(key.gloss) + '</b>');
+  }
+  return `<div class="detail lookup-detail">` +
+  `<div class="dhead lookup-head">` +
+  `<span class="lookup-word"><b>${esc(w.word)}</b> ${sayBtn(w.word)}</span>` +
+  `<span class="lookup-head-actions"><button type="button" class="primary sm" id="lookup-add">加入生词本</button></span>` +
+  (w.ipa? `<span class="ipa lookup-ipa">${esc(w.ipa)}</span>`: '') +
+  `</div>` +
+  gloss +
+  coreBlock(w) +
+  exampleBlocks(w, true, { highlight: true, realZhOnly: true}) +
+  etymologyBlock(w.word) +
+  (kind === 'dict'? '<p class="hint">来源：ECDICT（MIT）</p>': '') +
+  `</div>`;
+  }
+  function zhHitRow(w) {
+  return `<button type="button" class="zh-hit" data-w="${esc(w.word)}"><b>${esc(w.word)}</b>${w.ipa? `<span class="ipa">${esc(w.ipa)}</span>`: ''}<span class="zh">${esc(w.meaning)}</span></button>`;
+  }
   function extLinks(word) {
-    const DL = window.DictLookup;
-    const slug = encodeURIComponent((DL ? DL.normWord(word) : String(word || '')).replace(/ /g, '-'));
-    const ox = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + slug;
-    const co = 'https://www.collinsdictionary.com/dictionary/english/' + slug;
-    return `<a class="lookup-ext" href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a><a class="lookup-ext" href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a>`;
+  const DL = window.DictLookup;
+  const norm = DL? DL.normWord(word): String(word || '');
+  const slug = encodeURIComponent(norm.replace(/ /g, '-'));
+  const wiki = encodeURIComponent(norm.replace(/ /g, '_'));
+  const ox = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + slug;
+  const co = 'https://www.collinsdictionary.com/dictionary/english/' + slug;
+  return `<p class="ext-links">外部词典：<a href="${ox}" target="_blank" rel="noopener noreferrer">牛津</a> · <a href="${co}" target="_blank" rel="noopener noreferrer">柯林斯</a> · <a href="https://en.wiktionary.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://en.wikipedia.org/wiki/${wiki}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
+  }
+  /* ================= 外部搜索 ================= */
+
+  function hasCJK(s) { return /[\u3400-\u9fff\uf900-\ufaff]/.test(String(s || ''));}
+
+  function fetchJsonTimeout(url, ms) {
+  const ctrl = typeof AbortController!== 'undefined'? new AbortController(): null;
+  const timer = ctrl? setTimeout(() => ctrl.abort(), ms || 8000): null;
+  return fetch(url, ctrl? { signal: ctrl.signal}: undefined)
+  .then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.json();})
+  .finally(() => { if (timer) clearTimeout(timer);});
+  }
+
+  function extCard(title, inner, src) {
+  return `<div class="card ext-card"><div class="ext-title">${esc(title)}</div>${inner}${src? `<p class="hint ext-src">${esc(src)}</p>`: ''}</div>`;
+  }
+
+  /* Free Dictionary API：英文释义 + 音标 + 例句 */
+  async function freeDictSection(word) {
+  const data = await fetchJsonTimeout('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word));
+  const entry = Array.isArray(data) && data[0];
+  if (!entry ||!Array.isArray(entry.meanings)) return '';
+  const phon = entry.phonetic || (entry.phonetics || []).map(p => p && p.text).filter(Boolean)[0] || '';
+  let rows = '';
+  for (const m of entry.meanings.slice(0, 4)) {
+  const defs = (m.definitions || []).slice(0, 2);
+  if (!defs.length) continue;
+  rows += `<div class="ext-mean"><span class="tag">${esc(m.partOfSpeech || '')}</span>` +
+  defs.map(d => `<p class="ext-def">${esc(d.definition || '')}${d.example? `<span class="ext-ex">“${esc(d.example)}”</span>`: ''}</p>`).join('') + '</div>';
+  }
+  if (!rows) return '';
+  return extCard('英文释义' + (phon? ' ' + phon: ''), rows, '来源：Free Dictionary API（Wiktionary 数据）');
+  }
+
+  /* 维基百科摘要（中/英） */
+  async function wikiSummarySection(lang, title) {
+  const data = await fetchJsonTimeout('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title));
+  if (!data || data.type === 'disambiguation' ||!data.extract) return '';
+  const limit = lang === 'zh'? 220: 320;
+  const text = data.extract.length > limit? data.extract.slice(0, limit) + '…': data.extract;
+  const page = data.content_urls && data.content_urls.desktop && data.content_urls.desktop.page;
+  const link = page? `<p class="ext-more"><a href="${esc(page)}" target="_blank" rel="noopener noreferrer">在维基百科看全文 →</a></p>`: '';
+  const inner = `<p class="ext-def">${esc(text)}</p>${link}`;
+  if (lang === 'en') return extCard('维基百科 · ' + (data.title || title) + '（英文）', inner, '');
+  return extCard('维基百科 · ' + (data.title || title), inner, '');
+  }
+
+  /* 英文维基词典的中文释义（复用已有的 fetchDict / C.parseWiktionaryEntry）。
+  只在本地未命中时用——本地有释义时再显示一遍是重复。 */
+  async function wiktionaryEnSection(word) {
+  const parsed = await fetchDict(word);
+  if (!parsed ||!parsed.meaning) return '';
+  const ipa = parsed.ipa? ` <span class="ipa">${esc(parsed.ipa)}</span>`: '';
+  return extCard('维基词典 · 中文释义', `<p class="ext-def"><b>${esc(parsed.word || word)}</b>${ipa} ${esc(parsed.meaning)}</p>`, '来源：英文维基词典');
+  }
+
+  /* 中文维基词典条目（纯文本 extract，去掉 == 标题 == 行） */
+  async function wiktionaryZhSection(q) {
+  const url = 'https://zh.wiktionary.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&origin=*&redirects=1&titles=' + encodeURIComponent(q);
+  const data = await fetchJsonTimeout(url);
+  const pages = data && data.query && data.query.pages;
+  if (!pages) return '';
+  const page = Object.values(pages)[0];
+  if (!page || page.missing!== undefined ||!page.extract) return '';
+  const clean = page.extract.split('\n').map(s => s.trim()).filter(s => s &&!/^=+$/.test(s) &&!/^==.*==$/.test(s)).join('\n');
+  if (!clean) return '';
+  const text = clean.length > 600? clean.slice(0, 600) + '…': clean;
+  const link = `<p class="ext-more"><a href="https://zh.wiktionary.org/wiki/${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer">在维基词典看全文 →</a></p>`;
+  return extCard('维基词典 · ' + q, `<p class="ext-def ext-pre">${esc(text)}</p>${link}`, '');
+  }
+
+  /* 中文深链：柯林斯汉英 / 维基词典 / 维基百科。
+  注意：柯林斯对爬虫返回 403，链接要在真浏览器里验收；若路径不对，改用柯林斯站内搜索 URL。 */
+  function extLinksZh(q) {
+  const slug = encodeURIComponent(q);
+  return `<p class="ext-links">外部词典：<a href="https://www.collinsdictionary.com/dictionary/chinese-english/${slug}" target="_blank" rel="noopener noreferrer">柯林斯汉英</a> · <a href="https://zh.wiktionary.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基词典</a> · <a href="https://zh.wikipedia.org/wiki/${slug}" target="_blank" rel="noopener noreferrer">维基百科</a></p>`;
+  }
+
+  /* 中文搜词书：释义里含查询词的英文词，释义越短越靠前 */
+  function searchZhInLists(q, lists, cap) {
+  const seen = new Set(), hits = [];
+  for (const list of lists || []) {
+  for (const w of list || []) {
+  if (!w ||!w.word || seen.has(w.word)) continue;
+  if (w.meaning && String(w.meaning).indexOf(q)!== -1) { seen.add(w.word); hits.push(w);}
+  }
+  }
+  hits.sort((a, b) => String(a.meaning).length - String(b.meaning).length);
+  return hits.slice(0, cap || 20);
+  }
+
+
+  /* 外部结果区：各来源独立加载、独立失败，好了就逐个出现 */
+  function paintExtSections(seq, jobs) {
+  const box = $app.querySelector('#lookup-ext');
+  if (!box) return;
+  if (isOffline()) {
+  box.innerHTML = '<div class="card ext-card"><p class="hint">现在离线，外部词典和百科查不了；联网后再搜一次。</p></div>';
+  return;
+  }
+  box.innerHTML = '<div class="card ext-card"><p class="hint">正在查外部词典和百科…</p></div>';
+  const slots = jobs.map(() => '');
+  let pending = jobs.length;
+  const render = () => {
+  if (seq!== lookupSeq) return;
+  const b = $app.querySelector('#lookup-ext');
+  if (!b) return;
+  const html = slots.filter(Boolean).join('');
+  b.innerHTML = html || (pending? '<div class="card ext-card"><p class="hint">正在查外部词典和百科…</p></div>': '');
+  };
+  jobs.forEach((job, i) => {
+  Promise.resolve().then(job)
+  .then(html => { slots[i] = html || '';})
+  .catch(() => { slots[i] = '';})
+  .finally(() => { pending--; render();});
+  });
+  }
+
+  function loadExternalEn(word, seq, withWiktionary) {
+  const jobs = [];
+  if (withWiktionary) jobs.push(() => wiktionaryEnSection(word));
+  jobs.push(() => freeDictSection(word));
+  jobs.push(() => wikiSummarySection('en', word));
+  paintExtSections(seq, jobs);
+  }
+
+  function loadExternalZh(q, seq) {
+  paintExtSections(seq, [
+  () => wiktionaryZhSection(q),
+  () => wikiSummarySection('zh', q),
+  ]);
+  }
+
+  function lookupMain() {
+  return $app.querySelector('#lookup-main') || $app.querySelector('#lookup-body');
+  }
+
+  /* 中文查询：词书内含该中文释义的词 + 外部中文词典/百科 */
+  async function fillLookupZh(q, seq) {
+  let hits = searchZhInLists(q, memoryLists(), 20);
+  const paint = () => {
+  if (seq!== lookupSeq) return;
+  const m = lookupMain();
+  if (!m) return;
+  m.innerHTML = `<div class="card ext-card"><div class="ext-title">「${esc(q)}」的英文对应词</div>` +
+  (hits.length
+  ? `<div class="zh-hits">${hits.map(zhHitRow).join('')}</div>`
+  : `<p class="hint">你的词书里没有释义含「${esc(q)}」的词，外部结果在下面。</p>`) +
+  `${extLinksZh(q)}</div>`;
+  m.querySelectorAll('.zh-hit').forEach(b => { b.onclick = () => openLookup(b.getAttribute('data-w'));});
+  };
+  paint();
+  loadExternalZh(q, seq);
+  try {
+  const more = await otherBookLists();
+  if (seq!== lookupSeq ||!more ||!more.length) return;
+  const again = searchZhInLists(q, memoryLists().concat(more), 20);
+  if (again.length > hits.length) { hits = again; paint();}
+  } catch (e) { /* 其他词书打不开不挡住中文搜索 */}
   }
   function renderHit(entry, kind) {
-    const body = $app.querySelector('#lookup-body');
-    if (!body || !entry) return;
-    body.innerHTML = `<div class="card lookup-card">${detailHtml(entry)}<div class="lookup-actions"><button type="button" class="primary" id="lookup-add">加入生词本</button><button type="button" class="ghost" id="lookup-say">发音</button>${extLinks(entry.word)}</div>${kind === 'dict' ? '<p class="hint">来源：ECDICT（MIT）</p>' : ''}</div>`;
-    const say = body.querySelector('#lookup-say');
-    const add = body.querySelector('#lookup-add');
-    if (say) say.onclick = () => speak(entry.word);
-    if (add) add.onclick = () => {
-      let status = '';
-      try { status = commitAdd(entry) || ''; } catch (e) { status = ''; }
-      if (status === 'added' || status === 'queued') add.textContent = '已加入生词本';
-      else if (status === 'learned') add.textContent = '已经学过了';
-    };
+  const body = lookupMain();
+  if (!body ||!entry) return;
+  let inner;
+  try { inner = detailLookup(entry, kind);}
+  catch (e) { inner = detailHtml(entry);}
+  body.innerHTML = `<div class="card lookup-card">${inner}${extLinks(entry.word)}</div>`;
+  const add = body.querySelector('#lookup-add');
+  if (add) add.onclick = () => {
+  let status = '';
+  try { status = commitAdd(entry) || '';} catch (e) { status = '';}
+  if (status === 'added' || status === 'queued') add.textContent = '已加入生词本';
+  else if (status === 'learned') add.textContent = '已经学过了';
+  };
   }
   function renderMiss(word, result) {
-    const body = $app.querySelector('#lookup-body');
-    if (!body) return;
-    const DL = window.DictLookup;
-    const hint = result && result.hint;
-    const note = DL ? DL.offlineNote(result) : '';
-    body.innerHTML = `<div class="card lookup-empty" id="lookup-miss"><h2>没有找到这个词</h2><p>词书和离线词库里都没有「${esc(word)}」。再看看拼写？</p>${hint ? `<button type="button" class="primary" id="lookup-hint">你是不是要找 ${esc(hint)}？</button>` : ''}${note ? `<p class="hint" id="lookup-offline">${esc(note)}</p>` : ''}</div>`;
-    const hb = body.querySelector('#lookup-hint');
-    if (hb) hb.onclick = () => openLookup(hint);
+  const body = lookupMain();
+  if (!body) return;
+  const DL = window.DictLookup;
+  const hint = result && result.hint;
+  const note = DL? DL.offlineNote(result): '';
+  body.innerHTML = `<div class="card lookup-empty" id="lookup-miss"><h2>词书里没有这个词</h2><p>「${esc(word)}」不在你的词书和离线词库里，外部词典和百科的结果在下面。</p>${hint? `<button type="button" class="primary" id="lookup-hint">你是不是要找 ${esc(hint)}？</button>`: ''}${note? `<p class="hint" id="lookup-offline">${esc(note)}</p>`: ''}${extLinks(word)}</div>`;
+  const hb = body.querySelector('#lookup-hint');
+  if (hb) hb.onclick = () => openLookup(hint);
   }
-  async function fillLookup(word, seq) {
-    const DL = window.DictLookup;
-    if (!DL || !word) {
-      const body = $app.querySelector('#lookup-body');
-      if (body) body.innerHTML = '<div class="card"><p class="hint">输入一个英文单词，词书里没有的也能查。</p></div>';
-      return;
-    }
-    let best = null;
-    try { best = DL.bestBookHit(word, memoryLists()); } catch (e) { best = null; }
-    if (best && seq === lookupSeq) renderHit(best, 'book');
-    else if (seq === lookupSeq) {
-      const body = $app.querySelector('#lookup-body');
-      if (body) body.innerHTML = '<div class="card"><p class="hint">正在查找…</p></div>';
-    }
-    try {
-      if (!(best && DL.richness(best) >= 7)) {
-        const more = await otherBookLists();
-        if (seq !== lookupSeq) return;
-        if (more && more.length) {
-          const again = DL.bestBookHit(word, memoryLists().concat(more));
-          if (again && (!best || DL.richness(again) > DL.richness(best))) {
-            const add = $app.querySelector('#lookup-add');
-            if (!add || add.textContent === '加入生词本') { best = again; renderHit(best, 'book'); }
-          }
-        }
-      }
-    } catch (e) {}
-    if (best || seq !== lookupSeq) return;
-    const letter = DL.shardKey(word);
-    let found = null;
-    try {
-      if (!letter) found = DL.lookup(word, memoryLists(), []);
-      else {
-        const loaded = await loadDictShard(letter);
-        if (seq !== lookupSeq) return;
-        found = DL.lookup(word, memoryLists(), loaded && loaded.rows);
-        if (found && !found.entry && loaded && loaded.missing) found.shardMissing = true;
-      }
-    } catch (e) { found = { kind: 'miss', entry: null, hint: null, shardMissing: true }; }
-    if (seq !== lookupSeq) return;
-    if (found && found.entry) renderHit(found.entry, found.kind === 'book' ? 'book' : 'dict');
-    else renderMiss(word, found || { entry: null, shardMissing: true, hint: null });
+  async function fillLookup(raw, seq) {
+  const DL = window.DictLookup;
+  const query = String(raw || '').trim();
+  if (!query) {
+  const body = lookupMain();
+  if (body) body.innerHTML = '<div class="card"><p class="hint">输入英文单词或中文，词书里没有的也能查。</p></div>';
+  return;
+  }
+  if (hasCJK(query)) return fillLookupZh(query, seq);
+  const word = DL? DL.normWord(query): query.toLowerCase();
+  loadExternalEn(word, seq, false);
+  if (!DL) {
+  const body = lookupMain();
+  if (body) body.innerHTML = '<div class="card"><p class="hint">本地词库没加载出来，外部词典和百科的结果在下面。</p></div>';
+  loadExternalEn(word, seq, true);
+  return;
+  }
+  let best = null;
+  try { best = DL.bestBookHit(word, memoryLists());} catch (e) { best = null;}
+  if (best && seq === lookupSeq) renderHit(best, 'book');
+  else if (seq === lookupSeq) {
+  const body = lookupMain();
+  if (body) body.innerHTML = '<div class="card"><p class="hint">正在查找…</p></div>';
+  }
+  try {
+  if (!(best && DL.richness(best) >= 7)) {
+  const more = await otherBookLists();
+  if (seq!== lookupSeq) return;
+  if (more && more.length) {
+  const again = DL.bestBookHit(word, memoryLists().concat(more));
+  if (again && (!best || DL.richness(again) > DL.richness(best))) {
+  const add = $app.querySelector('#lookup-add');
+  if (!add || add.textContent === '加入生词本') { best = again; renderHit(best, 'book');}
+  }
+  }
+  }
+  } catch (e) {}
+  if (best || seq!== lookupSeq) return;
+  const letter = DL.shardKey(word);
+  let found = null;
+  try {
+  if (!letter) found = DL.lookup(word, memoryLists(), []);
+  else {
+  const loaded = await loadDictShard(letter);
+  if (seq!== lookupSeq) return;
+  found = DL.lookup(word, memoryLists(), loaded && loaded.rows);
+  if (found &&!found.entry && loaded && loaded.missing) found.shardMissing = true;
+  }
+  } catch (e) { found = { kind: 'miss', entry: null, hint: null, shardMissing: true};}
+  if (seq!== lookupSeq) return;
+  if (found && found.entry) renderHit(found.entry, found.kind === 'book'? 'book': 'dict');
+  else {
+  renderMiss(word, found || { entry: null, shardMissing: true, hint: null});
+  /* 本地没有中文释义，补上维基词典中文释义（其余外部区重跑走 HTTP 缓存） */
+  loadExternalEn(word, seq, true);
+  }
   }
 
   views.home = function () {
@@ -2114,14 +2321,13 @@ const SHARE_CARDS = [
   };
 
   views.lookup = function (raw) {
-    const DL = window.DictLookup;
-    const word = DL ? DL.normWord(raw || '') : '';
-    $app.innerHTML = `<div class="lookup-page"><div class="lookup-top"><button type="button" class="ghost sm" id="lookup-back">返回</button></div>${lookupBar(word)}<div id="lookup-body"></div></div>`;
-    const back = $app.querySelector('#lookup-back');
-    if (back) back.onclick = () => go('home');
-    bindLookup();
-    const seq = ++lookupSeq;
-    fillLookup(word, seq).catch(() => { if (seq === lookupSeq) renderMiss(word, { entry: null, shardMissing: true, hint: null }); });
+  const word = String(raw || '').trim();
+  $app.innerHTML = `<div class="lookup-page"><div class="lookup-top"><button type="button" class="ghost sm" id="lookup-back">返回</button></div>${lookupBar(word)}<div id="lookup-body"><div id="lookup-main"></div><div id="lookup-ext"></div></div></div>`;
+  const back = $app.querySelector('#lookup-back');
+  if (back) back.onclick = () => go('home');
+  bindLookup();
+  const seq = ++lookupSeq;
+  fillLookup(word, seq).catch(() => { if (seq === lookupSeq) renderMiss(word, { entry: null, shardMissing: true, hint: null});});
   };
 
   views.capture = function () {

@@ -388,3 +388,67 @@ textarea{margin-top:12px;resize:vertical}
 .rvcount{margin-left:8px;font-weight:700;font-variant-numeric:tabular-nums}
 .rvcount.low{color:#c0392b;animation:rvpulse 1s infinite}
 @keyframes rvpulse{50%{opacity:.4}}
+
+/* 搜索改造（2026-12-10）：外部词典/百科结果区 + 中文搜词书结果。
+   追加到 style.css 末尾；颜色用现有主题变量，如与 .card 间距重复请自行微调。 */
+.ext-card{margin-top:12px}
+.ext-title{font-weight:700;margin-bottom:8px;color:var(--color-primary)}
+.ext-mean{margin:8px 0}
+.ext-def{margin:4px 0;line-height:1.55}
+.ext-ex{display:block;color:#7A6E66;font-style:italic;margin-top:2px}
+.ext-src{margin-top:8px}
+.ext-more{margin:8px 0 0}
+.ext-more a{color:var(--color-primary);font-weight:700;text-decoration:none}
+.ext-pre{white-space:pre-line}
+.zh-hits{display:flex;flex-direction:column;gap:6px}
+.zh-hit{display:flex;justify-content:space-between;align-items:baseline;gap:12px;text-align:left;padding:10px 12px;border:1px solid var(--color-line);border-radius:12px;background:var(--color-bg);cursor:pointer;font:inherit}
+.zh-hit .zh{color:#7A6E66}
+
+/* Dog Verb 搜索界面修改样式（2026-12-11）——追加到 style.css 末尾 */
+
+/* 搜索页词头：单词+音标+发音在左，加入生词本在右 */
+.lookup-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lookup-head-actions { margin-left: auto; display: flex; gap: 8px; }
+
+/* 外部词典小字链接行（取消大按钮） */
+.ext-links { margin: 14px 0 0; font-size: 13px; color: #7A6E66; }
+.ext-links a { color: var(--color-primary); font-weight: 700; text-decoration: none; }
+
+/* 默认折叠的外部区块（英文释义 / 维基百科英文摘要） */
+.ext-fold summary { cursor: pointer; font-weight: 700; color: var(--color-primary); list-style: none; }
+.ext-fold summary::-webkit-details-marker { display: none; }
+.ext-fold[open] summary { margin-bottom: 8px; }
+
+/* 中文搜词对应词行里的音标 */
+.zh-hit .ipa { color: #7A6E66; font-size: 13px; }
+
+/* Dog Verb 搜索界面微调样式（2026-12-11 第二版）
+   追加到 style.css 末尾，放在上一版 search-ui-fix.css 内容之后 */
+
+/* 词头一行放下：单词和按钮不压缩，音标太长时省略 */
+.lookup-head { flex-wrap: nowrap; }
+.lookup-head b { flex: none; }
+.lookup-head .ipa { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lookup-head-actions { flex: none; }
+.lookup-head-actions button { font-size: 13px; padding: 6px 10px; white-space: nowrap; }
+
+/* 简明释义里的核心义项标红 */
+.key-gloss { color: #C0392B; }
+
+/* 英文例句里目标词高亮 */
+mark.ex-target { background: transparent; color: var(--color-primary); font-weight: 700; }
+
+/* Dog Verb 搜索界面微调样式（2026-12-11 第三版）
+   追加到 style.css 末尾，放在第二版 search-ui-fix2.css 内容之后。
+   词头两行排版：第一行单词+发音+加入生词本，第二行音标完整显示。 */
+
+.lookup-head { flex-wrap: wrap; gap: 2px 8px; }
+.lookup-word { display: flex; align-items: center; gap: 8px; }
+.lookup-head .ipa { overflow: visible; text-overflow: clip; white-space: normal; }
+.lookup-ipa { flex-basis: 100%; font-size: 14px; color: #7A6E66; }
+
+/* 链接行一行放下，不让「百科」单独掉到第二行 */
+.ext-links { font-size: 12.5px; }
+
+/* 例句目标词高亮更明显（第二版的棕色太淡，看不出来） */
+mark.ex-target { background: #FCE8B2; color: inherit; padding: 0 2px; border-radius: 3px; }
