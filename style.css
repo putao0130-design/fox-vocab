@@ -250,6 +250,11 @@ textarea{margin-top:12px;resize:vertical}
 .stage{display:flex;flex-direction:column;align-items:center;margin:10px 0}
 .stage .bubble{margin-bottom:6px;max-width:300px}.stage .bubble:after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:var(--card)}
 .foxbox,.dogbox{max-width:80vw;background:transparent}
+.dogfeedbox{width:100%;max-width:360px;margin:0 auto}
+.dogfeedbox .dogfeed{display:block;width:100%;height:auto;background:transparent;object-fit:contain}
+.dogfeedbox .dogfeed-fallback{display:none}
+.dogfeedbox.is-fallback .dogfeed{display:none}
+.dogfeedbox.is-fallback .dogfeed-fallback{display:block}
 .herofox,.herodog,.sumfox,.sumdog,.stage{background:transparent}
 .mood{font-weight:600;margin-bottom:10px}
 .meter{display:grid;grid-template-columns:76px 1fr auto;gap:10px;align-items:center;font-size:14px;margin:10px 0;text-align:left}.meter small{color:var(--mute);min-width:64px;text-align:right}

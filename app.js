@@ -542,6 +542,8 @@ function applyDaysPatch(book) {
   function stageIdx(months) { return months >= 12 ? 3 : months >= 6 ? 2 : months >= 2 ? 1 : 0; }
   const STAGE_NAMES = ['幼崽', '少年', '青年', '成犬'];
   const PET_SRC = ['assets/dog-s0.png?v=45','assets/dog-s1.png?v=45','assets/dog-s2.png?v=45','assets/dog-s3.png?v=45'];
+  // 小狗页主视觉。核准成片的 faststart 重封装，画面未重编码。静音内联自动播放，播完停在最后一帧。
+  const FEED_PREVIEW = 'assets/feed-preview-sit-eat.mp4';
   function dogSVG(stage, hunger, cls) {
     const st = Math.max(0, Math.min(3, stage | 0));
     const sad = hunger < 20, hungry = hunger < 50;
@@ -2674,10 +2676,9 @@ const SHARE_CARDS = [
     calibrateFoxXp();
     const f = S.fox, fi = foxInfo(), { total, m, age, lv } = fi;
     const nextXp = Math.pow(lv, 2) * 20, curXp = Math.pow(lv - 1, 2) * 20;
-    const size = 150 + fi.st * 35;
     $app.innerHTML = `<div class="card petcard">
       <div class="pethead"><div><h2>${esc(f.name)} <button class="ghost sm" id="rn">改名</button></h2><div class="muted">${C.foxStage(age.months).name} · 月龄 <b>${age.label}</b></div></div><div class="lv">Lv.${lv}</div></div>
-      <div class="stage s${fi.st}"><div class="bubble">${fedN ? `谢谢你的狗粮！饱食 +${fedN * C.FEED_HUNGER}、经验 +${fedN * C.FEED_XP} 💕` : greeting()}</div><div class="dogbox" id="dogbox" style="width:${size}px">${dogSVG(fi.st, f.hunger, 'idle' + (fedN ? ' bounce' : ''))}</div></div>
+      <div class="stage s${fi.st}"><div class="bubble">${fedN ? `谢谢你的狗粮！饱食 +${fedN * C.FEED_HUNGER}、经验 +${fedN * C.FEED_XP} 💕` : greeting()}</div><div class="dogbox dogfeedbox" id="dogbox"><video class="dogfeed" src="${FEED_PREVIEW}" muted playsinline webkit-playsinline autoplay preload="auto" aria-label="喂饭预览"></video><div class="dogfeed-fallback" hidden>${dogSVG(fi.st, f.hunger, 'idle' + (fedN ? ' bounce' : ''))}</div></div></div>
       <div class="mood">心情：${C.foxMood(f.hunger)}</div>
       <div class="meter"><span>🎂 年龄</span><div class="bar"><i style="width:${(age.years * 100).toFixed(1)}%"></i></div><small>掌握 ${m}/${total}</small></div>
       <div class="meter"><span>🍗 饱食度</span><div class="bar ${f.hunger < 50 ? 'warn' : 'full'}"><i style="width:${f.hunger}%"></i></div><small>${f.hunger}/100</small></div>
@@ -2702,7 +2703,29 @@ const SHARE_CARDS = [
     };
     $app.querySelector('#f1').onclick = e => doFeed(1, e.currentTarget); $app.querySelector('#fa').onclick = e => doFeed(fillN, e.currentTarget);
     $app.querySelector('#rn').onclick = () => { const n = prompt('给小狗起个名字', f.name); if (n && n.trim()) { S.fox.name = n.trim().slice(0, 20); save(); views.pet(); } };
+    bindPetFeed();
   };
+  function bindPetFeed() {
+    const box = $app.querySelector('#dogbox');
+    const vid = box && box.querySelector('video.dogfeed');
+    const fb = box && box.querySelector('.dogfeed-fallback');
+    if (!box || !vid || !fb) return;
+    const showFallback = () => {
+      box.classList.add('is-fallback');
+      vid.setAttribute('hidden', '');
+      fb.removeAttribute('hidden');
+    };
+    vid.muted = true;
+    vid.defaultMuted = true;
+    vid.playsInline = true;
+    vid.setAttribute('muted', '');
+    vid.setAttribute('playsinline', '');
+    vid.addEventListener('error', showFallback);
+    try {
+      const p = vid.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  }
 
   views.me = function () {
     const fi = foxInfo(), st = C.streak(S.studyDays, today());
