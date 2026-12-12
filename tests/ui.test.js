@@ -144,7 +144,12 @@ function passFollow(w) {
   w.__go('home'); assert.ok(q(w, '#app .herofox .dogimg.sit') && q(w, '#app .herofox .dogimg.sit').getAttribute('src').includes('assets/dog-s1.png?v=45') && txt(w).includes('今日进度'));
   assert.ok(!txt(w).includes('狐狸') && !txt(w).includes('狐粮'), 'no fox copy on home');
   for (const v of ['study', 'me', 'words', 'settings', 'preview']) { w.__go(v); assert.ok(w.document.querySelector('#nav .active'), v); }
-  w.__go('pet'); assert.ok(q(w, '#dogbox img.dogsvg.sleep') && q(w, '#dogbox img.dogsvg.sleep').getAttribute('src').includes('assets/dog-s0.png?v=45'));
+  w.__go('pet');
+  const feed = q(w, '#dogbox video.dogfeed');
+  assert.ok(feed && feed.getAttribute('src') === 'assets/feed-preview-sit-eat.mp4', 'dog page plays the feeding preview');
+  assert.ok(feed.hasAttribute('muted') && feed.muted && feed.hasAttribute('playsinline') && feed.hasAttribute('webkit-playsinline') && feed.hasAttribute('autoplay') && !feed.loop && !feed.hasAttribute('loop'));
+  const fb = q(w, '#dogbox .dogfeed-fallback');
+  assert.ok(fb && fb.hasAttribute('hidden') && q(w, '#dogbox .dogfeed-fallback img.dogsvg.sleep').getAttribute('src').includes('assets/dog-s0.png?v=45'));
   assert.strictEqual(w.document.querySelectorAll('.stages img.dogsvg').length, 4);
   assert.ok([...w.document.querySelectorAll('.stages img.dogsvg')].every((el, i) => el.getAttribute('src').includes('assets/dog-s' + i + '.png?v=45')));
   assert.strictEqual(w.document.querySelectorAll('#app svg.dogsvg, #app .foxsvg').length, 0);
