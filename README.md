@@ -1,6 +1,6 @@
 # Dog Verb
 
-纯静态网页背单词（雅思/托福 + 自助词书），无需构建，GitHub Pages 直接托管：https://putao0130-design.github.io/fox-vocab/
+纯静态网页背单词（雅思/托福 + 自建词书），无需构建，GitHub Pages 直接托管：https://putao0130-design.github.io/fox-vocab/
 
 - 词书：雅思托福核心词（2209）/ 雅思托福全部词（12883）/ 雅思专项（4958）/ 考研英语（5005）/ 解剖学基础词汇（888），按需加载（`data/book-*.js`）。前四本由 `tools/build-books.py` 从 ECDICT (MIT) 与 KyleBing/english-vocabulary (BSD-3) 生成。雅思专项只收 ECDICT 里带 `ielts` 标签的词。考研英语按 KyleBing `json/5-考研-顺序.json` 的顺序，释义和音标用 ECDICT。前 359 词的原创例句仍在两本雅思托福词书最前；雅思专项里与这 359 词重合的词也保留原例句。解剖学基础词汇是 Ariel 自编词表（人体基础、恐龙专项、家畜、比较解剖、家禽、扬子鳄），英式拼写与音标按源表原样收录；它不是剑桥考试词表，也不是新东方或不背单词的商用词书。也可以自己创建词书（粘贴词表或逐词添加），进度按词书分开存在本机。
 - 记忆算法：FSRS（`vendor/ts-fsrs.umd.js`，ts-fsrs v6.0.0，MIT）。评分 忘了/难/记得/简单；测验题答对=记得，答错=忘了。

@@ -5,7 +5,7 @@ import { createAccountStore } from './account-store.mjs?v=1';
 import { createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=1';
 import { createAccountLoop, bindAccountSync } from './account-loop.mjs?v=1';
 import { createAccountController } from './account-controller.mjs?v=1';
-import { mountAccountPanel } from './account-ui.mjs?v=1';
+import { mountAccountPanel } from './account-ui.mjs?v=2';
 
 const SESSION_KEY = 'foxVocab.account.v1';
 const DEVICE_KEY = 'foxVocab.accountDevice';

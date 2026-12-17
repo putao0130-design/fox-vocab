@@ -241,7 +241,7 @@ async function main() {
   check(server.writeCount === writes, 'preview does not persist');
   check(JSON.stringify(legacy) === legacyBefore, 'legacy progress on the device is unchanged');
   const areas = preview.conflicts.map(function (row) { return row.area; });
-  check(areas.indexOf('复习计划') >= 0 && areas.indexOf('生词') >= 0 && areas.indexOf('自助词书') >= 0 && areas.indexOf('每日记录') >= 0, 'conflicts cover schedule, new words, custom books, and days');
+  check(areas.indexOf('复习计划') >= 0 && areas.indexOf('生词') >= 0 && areas.indexOf('自建词书') >= 0 && areas.indexOf('每日记录') >= 0, 'conflicts cover schedule, new words, custom books, and days');
   check(preview.incoming.words >= 1 && preview.incoming.days === 2, 'only non-conflicting words and days are marked to import');
   const stranger = await server.preview(other.accessToken, { snapshot: legacy, deviceToken: 'not-a-device' });
   check(stranger.error === 'bind-not-allowed', 'login alone cannot bind the space');
@@ -299,7 +299,7 @@ async function main() {
   check(denied.error === 'bind-not-allowed' && backups === 2, 'an unauthorized device still does not get a bind');
 
   const html = previewHtml(SAMPLE_PREVIEW);
-  check(html.includes('生词') && html.includes('复习计划') && html.includes('自助词书') && html.includes('每日记录'), 'preview copy lists the five groups');
+  check(html.includes('生词') && html.includes('复习计划') && html.includes('自建词书') && html.includes('每日记录'), 'preview copy lists the five groups');
   check(html.includes('不会用一边覆盖另一边') && html.includes('预览没有写入'), 'preview copy refuses overwrite');
   const ui = fs.readFileSync(path.join(ROOT, 'account-ui.mjs'), 'utf8');
   check(ui.includes('发送验证码') && ui.includes('验证并登录') && ui.includes('不登录也可以照常背单词'), 'settings copy is Simplified Chinese');
@@ -343,8 +343,8 @@ async function main() {
 
   const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  check(index.includes('account-boot.js?v=1') && index.includes('style.css?v=40') && index.includes('sw.js?v=64'), 'page pins were bumped');
-  check(sw.includes("const CACHE = 'dog-verb-shell-v74'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
+  check(index.includes('account-boot.js?v=2') && index.includes('style.css?v=40') && index.includes('sw.js?v=65'), 'page pins were bumped');
+  check(sw.includes("const CACHE = 'dog-verb-shell-v75'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
   check(!fs.readFileSync(path.join(ROOT, 'sync-app.js'), 'utf8').includes('account-boot'), 'pairing flow file was not rewritten');
 
   console.log('account-sync tests ok: ' + passed + ' checks passed');

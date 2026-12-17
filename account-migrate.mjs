@@ -262,7 +262,7 @@ export function buildLegacyPlan(snapshot, learning) {
     if (local && account) {
       bookConflicts += 1;
       conflicts.push({
-        area: '自助词书', key: (local.name || account.name || id), bookId: id,
+        area: '自建词书', key: (local.name || account.name || id), bookId: id,
         local: clone(local), account: clone(account),
         localText: bookText(local), accountText: bookText(account)
       });

@@ -16,7 +16,7 @@ export const SAMPLE_PREVIEW = {
   conflicts: [
     { area: '复习计划', key: 'analyse', localText: '到期 2026-12-20 · 复习 4 次', accountText: '到期 2026-12-18 · 复习 2 次' },
     { area: '生词', key: 'harbour', localText: '港湾', accountText: '港口' },
-    { area: '自助词书', key: '旅游', localText: '旅游 · 3 个词', accountText: '旅游 · 5 个词' },
+    { area: '自建词书', key: '旅游', localText: '旅游 · 3 个词', accountText: '旅游 · 5 个词' },
     { area: '每日记录', key: '2026-12-15', localText: '新词 8 · 复习 5 · 对 12 · 错 1', accountText: '新词 3 · 复习 1 · 对 4 · 错 0' }
   ]
 };
@@ -40,7 +40,7 @@ export function previewHtml(report) {
     ['单词', '本机 ' + (words.local || 0) + '，账号 ' + (words.account || 0) + '，相同 ' + (words.same || 0) + '，仅本机 ' + (words.onlyLocal || 0) + '，冲突 ' + (words.conflicts || 0)],
     ['复习计划', '冲突 ' + (schedule.conflicts || 0) + '。冲突的卡片不会互相覆盖。'],
     ['生词', '本机 ' + (fresh.local || 0) + '，账号 ' + (fresh.account || 0) + '，仅本机 ' + (fresh.onlyLocal || 0) + '，冲突 ' + (fresh.conflicts || 0)],
-    ['自助词书', '本机 ' + (books.local || 0) + '，账号 ' + (books.account || 0) + '，仅本机 ' + (books.onlyLocal || 0) + '，冲突 ' + (books.conflicts || 0)],
+    ['自建词书', '本机 ' + (books.local || 0) + '，账号 ' + (books.account || 0) + '，仅本机 ' + (books.onlyLocal || 0) + '，冲突 ' + (books.conflicts || 0)],
     ['每日记录', '本机 ' + (days.local || 0) + ' 天，账号 ' + (days.account || 0) + ' 天，仅本机 ' + (days.onlyLocal || 0) + '，冲突 ' + (days.conflicts || 0)]
   ];
   const lines = rows.map(function (row) {
@@ -51,7 +51,7 @@ export function previewHtml(report) {
       return '<div class="acct-conflict"><b>' + esc(row.area) + ' · ' + esc(row.key) + '</b><div>本机：' + esc(row.localText || '') + '</div><div>账号：' + esc(row.accountText || '') + '</div><div class="hint">两边不一样，不会用一边覆盖另一边。</div></div>';
     }).join('')
     : '<div class="hint">没有冲突。</div>';
-  const bring = '确认后只会补上账号里还没有的内容：单词 ' + (incoming.words || 0) + '，生词 ' + (incoming.newWords || 0) + '，自助词书 ' + (incoming.customBooks || 0) + '，每日记录 ' + (incoming.days || 0) + '。';
+  const bring = '确认后只会补上账号里还没有的内容：单词 ' + (incoming.words || 0) + '，生词 ' + (incoming.newWords || 0) + '，自建词书 ' + (incoming.customBooks || 0) + '，每日记录 ' + (incoming.days || 0) + '。';
   return '<div class="acct-preview"><div class="ctitle">迁移预览</div><p class="hint">预览没有写入。' + esc(bring) + '</p>' + lines + '<div class="ctitle">冲突</div>' + conflictHtml + '</div>';
 }
 

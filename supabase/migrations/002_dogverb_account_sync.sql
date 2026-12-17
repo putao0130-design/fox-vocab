@@ -456,7 +456,7 @@ BEGIN
        OR COALESCE(account_book->'words', '[]'::jsonb) IS DISTINCT FROM COALESCE(book->'words', '[]'::jsonb) THEN
       book_conflicts := book_conflicts + 1;
       conflicts := conflicts || jsonb_build_array(jsonb_build_object(
-        'area', '自助词书', 'key', COALESCE(book->>'name', book->>'id'), 'bookId', book->>'id',
+        'area', '自建词书', 'key', COALESCE(book->>'name', book->>'id'), 'bookId', book->>'id',
         'local', book, 'account', account_book,
         'localText', COALESCE(book->>'name', '未命名'),
         'accountText', COALESCE(account_book->>'name', '未命名')

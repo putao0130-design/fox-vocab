@@ -2989,7 +2989,7 @@ const SHARE_CARDS = [
   window.__importBook = importBookText;
   views.settings = function () {
     $app.innerHTML = `<h2 class="ph">设置</h2><div class="card"><div class="ctitle">学习设置</div><label class="field">词书<select id="bk">${bookOptions()}</select></label>
-      <div class="hint">每本词书的进度分别保存。内置词书切换时才下载（全部词约 1.5 MB）。<a href="#books" onclick="event.preventDefault();__go('books')">管理自助词书</a></div>
+      <div class="hint">每本词书的进度分别保存。内置词书切换时才下载（全部词约 1.5 MB）。<a href="#books" onclick="event.preventDefault();__go('books')">管理自建词书</a></div>
       <label class="field">每日新词数<input type="number" id="dn" min="1" max="200" value="${S.settings.dailyNew}"></label>
       <div class="field"><label class="switch"><input type="checkbox" id="ap" ${S.settings.autoPlay ? 'checked' : ''}><i></i> 自动播放发音（英音）</label>${sayBtn('vocabulary')}</div>
       <button class="primary block" id="sv">保存</button></div>
