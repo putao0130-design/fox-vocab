@@ -315,6 +315,10 @@ async function main() {
   check(denied.error === 'bind-not-allowed' && backups === 2, 'an unauthorized device still does not get a bind');
   const boundOnce = await ctrl.confirm(legacySnapshot(), ctrlDevice.token);
   check(boundOnce.applied === true, 'the signed-in account can bind its own device');
+  const drifted = legacySnapshot();
+  drifted.days['2026-12-20'] = { new: 2, review: 1, correct: 2, wrong: 0 };
+  const boundAgain = await ctrl.confirm(drifted, ctrlDevice.token);
+  check(boundAgain.noop === true && boundAgain.wrote === false, 'confirming again after the snapshot changes does not re-import');
   const aAfter = ctrlServer.eventsOf(ctrlUser.accessToken).map(function (event) { return event.id; }).join(',');
   const bUser = await login(ctrlServer, 'other-writer@example.com');
   await ctrl.logout();
@@ -381,8 +385,8 @@ async function main() {
 
   const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  check(index.includes('account-boot.js?v=4') && index.includes('style.css?v=40') && index.includes('sw.js?v=66'), 'page pins were bumped');
-  check(sw.includes("const CACHE = 'dog-verb-shell-v76'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
+  check(index.includes('account-boot.js?v=5') && index.includes('style.css?v=40') && index.includes('sw.js?v=67'), 'page pins were bumped');
+  check(sw.includes("const CACHE = 'dog-verb-shell-v77'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
   check(!fs.readFileSync(path.join(ROOT, 'sync-app.js'), 'utf8').includes('account-boot'), 'pairing flow file was not rewritten');
 
   console.log('account-sync tests ok: ' + passed + ' checks passed');

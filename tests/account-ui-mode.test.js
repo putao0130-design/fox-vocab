@@ -3,8 +3,13 @@
 // node suite still covers the bind rule.
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+
+const SHOT_DIR = process.env.ACCOUNT_UI_SHOT_DIR || process.env.ARTIFACT_DIR || os.tmpdir();
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+function shot(name) { return path.join(SHOT_DIR, name); }
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 8777;
@@ -108,7 +113,7 @@ async function main() {
       throw err;
     }
     await page.evaluate(function () { document.getElementById('account-bind-target').scrollIntoView({ block: 'center' }); });
-    await page.screenshot({ path: '/opt/cursor/artifacts/account-bind-confirm-mobile.png' });
+    await page.screenshot({ path: shot('account-bind-confirm-mobile.png') });
     await page.$eval('#account-confirm', function (el) { el.click(); });
     await page.waitForFunction(function () {
       return document.querySelector('#account-sync-status').textContent.indexOf('已绑定到') !== -1;
@@ -126,6 +131,24 @@ async function main() {
     });
     const aSecond = afterSecond.accounts.filter(function (row) { return row.email === 'a@example.com'; })[0];
     assert.deepStrictEqual(aSecond.eventIds, aFirst.eventIds, 'a second confirm must not import again');
+
+    async function expectSignedIn() {
+      await page.waitForFunction(function () {
+        const status = document.querySelector('#account-sync-status');
+        const logout = document.querySelector('#account-logout');
+        return status && status.textContent.indexOf('已登录') !== -1
+          && status.textContent.indexOf('a@example.com') !== -1
+          && status.textContent.indexOf('还没有登录') === -1
+          && logout && logout.hidden === false;
+      }, { timeout: 20000 });
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const skipReload = await page.$('.dv-splash-skip');
+    if (skipReload) await skipReload.click();
+    await expectSignedIn();
+    await page.evaluate(function () { return window.__go('home'); });
+    await page.evaluate(function () { return window.__go('settings'); });
+    await expectSignedIn();
 
     await page.$eval('#account-logout', function (el) { el.click(); });
     await page.waitForFunction(function () {
@@ -189,7 +212,7 @@ async function main() {
       return text.indexOf('已经绑定到另一个账号') !== -1 && text.indexOf('原来的进度没有改动') !== -1;
     });
     await page.evaluate(function () { document.getElementById('account-sync-status').scrollIntoView({ block: 'center' }); });
-    await page.screenshot({ path: '/opt/cursor/artifacts/account-bind-rejected-mobile.png' });
+    await page.screenshot({ path: shot('account-bind-rejected-mobile.png') });
     const afterB = await page.evaluate(function () {
       return fetch('/__account-mock/debug').then(function (res) { return res.json(); });
     });

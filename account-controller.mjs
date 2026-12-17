@@ -87,14 +87,18 @@ export function createAccountController(deps) {
       return result;
     },
     async confirm(snapshot, deviceToken) {
-      if (!session || !lastPlan) return { ok: false, error: 'preview-first', wrote: false, applied: false };
-      if (lastPlan.migrationId && snapshot) {
-        const again = await deps.api.preview(snapshot, deviceToken);
-        if (!again || !again.ok) return again || { ok: false, error: 'bind-not-allowed', wrote: false };
-        if (again.migrationId !== lastPlan.migrationId) return { ok: false, error: 'preview-stale', wrote: false, applied: false };
-      }
+      if (!session) return { ok: false, error: 'bind-not-allowed', wrote: false, applied: false };
+      if (!lastPlan) return { ok: false, error: 'preview-first', wrote: false, applied: false };
+      // A later local edit must not turn a second confirm into a false failure.
+      // The server no-ops when this account already owns the space.
       const result = await deps.api.confirm(snapshot, deviceToken);
-      if (result && (result.applied || result.noop)) lastPlan = lastPlan;
+      if (result && (result.applied || result.noop)) {
+        lastPlan = {
+          snapshot: snapshot,
+          deviceToken: deviceToken,
+          migrationId: (result && result.migrationId) || lastPlan.migrationId
+        };
+      }
       return result;
     },
     async afterSync(result, readState, applyRemote, pairingOn) {

@@ -4,8 +4,8 @@ import { createAccountSync } from './account-sync.mjs?v=1';
 import { createAccountStore } from './account-store.mjs?v=1';
 import { createLocalMockApi, createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=2';
 import { createAccountLoop, bindAccountSync } from './account-loop.mjs?v=1';
-import { createAccountController } from './account-controller.mjs?v=2';
-import { mountAccountPanel } from './account-ui.mjs?v=3';
+import { createAccountController } from './account-controller.mjs?v=3';
+import { mountAccountPanel } from './account-ui.mjs?v=4';
 
 const SESSION_KEY = 'foxVocab.account.v1';
 const DEVICE_KEY = 'foxVocab.accountDevice';
@@ -81,6 +81,19 @@ async function readDeviceToken() {
 function readState() {
   if (typeof globalThis.__dogverbReadState === 'function') return globalThis.__dogverbReadState();
   return null;
+}
+
+function sessionWatch(controller) {
+  const watchers = [];
+  return {
+    currentSession: function () { return controller.session(); },
+    watchSession: function (fn) { watchers.push(fn); fn(); },
+    sessionEmail: function () {
+      const sess = controller.session();
+      return sess && sess.email || '';
+    },
+    notify: function () { watchers.forEach(function (fn) { try { fn(); } catch (e) { /* panel may be gone */ } }); }
+  };
 }
 
 function attach(hooks) {
@@ -169,13 +182,14 @@ function bootTest() {
   const bag = controller;
   const triggers = bindAccountSync({ loop: loop, documentRef: document, windowRef: window });
   deps.triggers = triggers;
+  const watch = sessionWatch(bag);
   local.bootstrap().then(function (info) {
     deviceToken = (info && info.deviceToken) || '';
     try { localStorage.setItem('foxVocab.accountTestDevice', deviceToken); } catch (e) { /* ignore */ }
     const saved = readSession();
     if (saved && saved.accessToken && saved.userId) {
       accessToken = saved.accessToken;
-      return bag.restore(saved, readState()).then(function () { return triggers.onStartup(true); });
+      return bag.restore(saved, readState()).then(function () { watch.notify(); return triggers.onStartup(true); });
     }
     return null;
   }).catch(function () {});
@@ -188,10 +202,9 @@ function bootTest() {
     demo: false,
     testMode: true,
     session: null,
-    sessionEmail: function () {
-      const sess = bag.session();
-      return sess && sess.email || '';
-    },
+    currentSession: watch.currentSession,
+    watchSession: watch.watchSession,
+    sessionEmail: watch.sessionEmail,
     requestOtp: function (email) { return local.requestOtp(email); },
     verifyOtp: async function (email, code) {
       const sess = await local.verifyOtp(email, code);
@@ -279,10 +292,11 @@ function bootLive() {
   bag.loop = loop;
   const triggers = bindAccountSync({ loop: loop, documentRef: document, windowRef: window });
   bag.triggers = triggers;
+  const watch = sessionWatch(controller);
   const saved = readSession();
   if (saved && saved.accessToken && saved.userId) {
     accessToken = saved.accessToken;
-    controller.restore(saved, readState()).then(function () { return triggers.onStartup(true); }).catch(function () {});
+    controller.restore(saved, readState()).then(function () { watch.notify(); return triggers.onStartup(true); }).catch(function () {});
   }
   const prevSave = globalThis.__dogverbAfterSave;
   globalThis.__dogverbAfterSave = function (state) {
@@ -292,10 +306,9 @@ function bootLive() {
   attach({
     demo: false,
     session: saved && saved.email ? saved : null,
-    sessionEmail: function () {
-      const sess = controller.session();
-      return sess && sess.email || '';
-    },
+    currentSession: watch.currentSession,
+    watchSession: watch.watchSession,
+    sessionEmail: watch.sessionEmail,
     requestOtp: function (email) {
       if (!otp) throw new Error('账号同步还没接通');
       return otp.request(email);

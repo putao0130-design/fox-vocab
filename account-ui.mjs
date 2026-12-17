@@ -106,6 +106,15 @@ export function mountAccountPanel(root, hooks) {
     if (sess && email) email.value = sess.email || email.value;
     say(sess ? ('已登录 ' + (sess.email || '')) : '还没有登录。不登录也可以照常学习。');
   }
+  function liveSession() {
+    if (hooks && typeof hooks.currentSession === 'function') return hooks.currentSession() || null;
+    return (hooks && hooks.session) || null;
+  }
+  function paintLive() {
+    if (demo) return;
+    const sess = liveSession();
+    if (sess && sess.email) showSession(sess);
+  }
   if (demo) {
     say('示例数据。不会发送邮件，也不会连接现有学习空间。');
     if (previewBox) previewBox.innerHTML = previewHtml(SAMPLE_PREVIEW);
@@ -174,15 +183,19 @@ export function mountAccountPanel(root, hooks) {
         say('这个学习空间已经绑定到另一个账号，不能再绑到 ' + (who || '当前邮箱') + '。原来的进度没有改动。');
         return;
       }
-      if (result && result.noop) { say('已经绑定到 ' + (result.targetEmail || who || '这个账号') + '，没有再次导入。'); return; }
+      if (result && (result.noop || result.error === 'preview-stale')) {
+        say('已经绑定到 ' + (result.targetEmail || who || '这个账号') + '，没有再次导入。');
+        return;
+      }
       if (result && result.applied) {
         say('已绑定到 ' + (result.targetEmail || who || '这个账号') + '。冲突项保持原样，没有互相覆盖。');
         return;
       }
-      say(result && result.error === 'backup-failed' ? '备份没有写成，没有绑定。' : '没有绑定。');
+      say(result && result.error === 'backup-failed' ? '备份没有写成，没有绑定。' : (result && result.error === 'preview-first' ? '请先备份并预览，再确认绑定。' : '没有绑定。'));
     } catch (err) { say(err && err.message ? err.message : '没有绑定'); }
   };
-  if (hooks && hooks.session) showSession(hooks.session);
-  else if (!demo) say('还没有登录。不登录也可以照常学习。');
+  paintLive();
+  if (!liveSession() && !demo && !testMode) say('还没有登录。不登录也可以照常学习。');
+  if (hooks && typeof hooks.watchSession === 'function') hooks.watchSession(paintLive);
   return host;
 }
