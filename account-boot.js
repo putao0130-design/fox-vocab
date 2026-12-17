@@ -1,10 +1,11 @@
 // Optional account sync. Does not replace pairing. Demo mode (?demoAccount=1)
 // paints sample OTP and preview UI and does not call the network.
+import { randomId } from './account-id.mjs?v=1';
 import { createAccountSync } from './account-sync.mjs?v=1';
 import { createAccountStore } from './account-store.mjs?v=1';
 import { createLocalMockApi, createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=2';
 import { createAccountLoop, bindAccountSync } from './account-loop.mjs?v=1';
-import { createAccountController } from './account-controller.mjs?v=3';
+import { createAccountController } from './account-controller.mjs?v=4';
 import { mountAccountPanel } from './account-ui.mjs?v=4';
 
 const SESSION_KEY = 'foxVocab.account.v1';
@@ -31,7 +32,7 @@ function deviceId() {
   try {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!id) {
-      id = crypto.randomUUID();
+      id = randomId();
       localStorage.setItem(DEVICE_KEY, id);
     }
     return id;
@@ -148,7 +149,7 @@ function bootTest() {
       if (prep.precloudBackupWriteFailed(result)) return { ok: false, aborted: true, reason: result && result.reason };
       return result;
     },
-    newId: function () { return crypto.randomUUID(); },
+    newId: function () { return randomId(); },
     onSession: function (sess) {
       accessToken = sess ? sess.accessToken : '';
       writeSession(sess);
@@ -259,7 +260,7 @@ function bootLive() {
       if (prep.precloudBackupWriteFailed(result)) return { ok: false, aborted: true, reason: result && result.reason };
       return result;
     },
-    newId: function () { return crypto.randomUUID(); },
+    newId: function () { return randomId(); },
     onSession: function (sess) {
       accessToken = sess ? sess.accessToken : '';
       writeSession(sess);

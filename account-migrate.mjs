@@ -1,6 +1,7 @@
 // Legacy preview and learning-event fold for optional account sync.
 // Preview never writes. Differing values become conflicts and are not overwritten.
 // Live events apply once per stable id. A repeated id does not add counts again.
+import { randomId } from './account-id.mjs';
 
 export function clone(value) {
   return value == null ? value : JSON.parse(JSON.stringify(value));
@@ -371,7 +372,7 @@ export function mergeLearningIntoState(local, learning) {
 
 export function captureDelta(before, after, newId) {
   const events = [];
-  const id = typeof newId === 'function' ? newId : function () { return crypto.randomUUID(); };
+  const id = typeof newId === 'function' ? newId : function () { return randomId(); };
   const prevCards = snapshotCards(before || {});
   const nextCards = snapshotCards(after || {});
   Object.keys(nextCards).sort().forEach(function (key) {

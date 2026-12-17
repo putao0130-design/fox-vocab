@@ -1,6 +1,7 @@
 // Wires login, local saves, and legacy preview around the sync core.
 // Logged-out saves do not touch the account store.
 
+import { randomId } from './account-id.mjs';
 import { captureDelta, mergeLearningIntoState } from './account-migrate.mjs';
 
 export function createAccountController(deps) {
@@ -63,7 +64,7 @@ export function createAccountController(deps) {
           await box.setBase(state);
           return { skipped: true, primed: true };
         }
-        const events = captureDelta(before, state, deps.newId || function () { return crypto.randomUUID(); });
+        const events = captureDelta(before, state, deps.newId || function () { return randomId(); });
         if (!events.length) return { enqueued: 0 };
         await box.commitLocal(events, state);
         if (deps.loop) deps.loop.kick();

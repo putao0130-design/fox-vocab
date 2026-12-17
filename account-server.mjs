@@ -2,6 +2,7 @@
 // A user id on the request body is ignored. This is the tested stand-in for the
 // unapplied SQL functions, which derive the same id from auth.uid().
 
+import { randomId } from './account-id.mjs';
 import { buildLegacyPlan, migrationIdFor, projectEvents, stripAccountFields } from './account-migrate.mjs';
 
 const TRUSTED = { original: 1, recovered: 1, member: 1 };
@@ -70,7 +71,7 @@ export function createAccountServer(opts) {
       let user = usersByEmail.get(key);
       let created = false;
       if (!user) {
-        user = { id: crypto.randomUUID(), email: key };
+        user = { id: randomId(), email: key };
         usersByEmail.set(key, user);
         created = true;
       }
@@ -82,8 +83,8 @@ export function createAccountServer(opts) {
       const token = randomToken();
       const hash = await sha256(token);
       const row = {
-        spaceId: crypto.randomUUID(),
-        deviceId: crypto.randomUUID(),
+        spaceId: randomId(),
+        deviceId: randomId(),
         role: role || 'original',
         revokedAt: revokedAt || null,
         expiresAt: server.now() + (ttlMs || 30 * 24 * 60 * 60 * 1000)

@@ -28,7 +28,7 @@ SQL 还没跑的时候，页面上的「发送验证码」会打到现有项目�
 
 ## 本地测试模式（可以真正点「确认绑定」）
 
-这个模式只连本机的模拟服务，验证码固定是 `000000`，不会发信，也不会访问 `supabase.co`。模拟服务把账号状态写在 `tools/.account-mock-state.json`，所以关掉页面再打开，登录和绑定还在。不要把正在用的配对码或学习邮箱填进来。
+这个模式只连本机的模拟服务，验证码固定是 `000000`，不会发信，也不会访问 `supabase.co`。页面请求的是同一个来源下的 `/__account-mock/`，不写死后端地址。模拟服务把账号状态写在 `tools/.account-mock-state.json`，所以关掉页面再打开，登录和绑定还在。不要把正在用的配对码或学习邮箱填进来。
 
 在仓库根目录执行：
 
@@ -36,15 +36,25 @@ SQL 还没跑的时候，页面上的「发送验证码」会打到现有项目�
 node tools/account-mock-server.mjs
 ```
 
-电脑打开：
+端口和监听地址可以用环境变量 `PORT`、`HOST`，或参数 `--port`、`--host`。默认是 `8765` 和 `0.0.0.0`。
+
+电脑验收用本机地址（这是安全上下文）：
 
 `http://127.0.0.1:8765/?accountTest=1#settings`
 
-手机和电脑在同一个局域网时，把 `127.0.0.1` 换成电脑的局域网 IP，例如：
+打开后在控制台确认 `window.isSecureContext` 为 `true`。网络面板里不能出现发往 `supabase.co` 的请求。
 
-`http://192.168.1.20:8765/?accountTest=1#settings`
+手机不能用 `http://<局域网 IP>:8765`。那不是安全上下文，也不能算真机验收。也不要用自签证书。手机要走一层受信任的 HTTPS 隧道，查询参数仍是 `?accountTest=1#settings`。例如在电脑上再开一个免费的 Cloudflare Quick Tunnel：
 
-服务监听 `0.0.0.0:8765`。手机浏览器要能访问这台电脑的 8765 端口。
+```bash
+cloudflared tunnel --url http://127.0.0.1:8765
+```
+
+它会给出一个 `https://<隧道主机>`。手机打开：
+
+`https://<隧道主机>/?accountTest=1#settings`
+
+隧道和页面是同一个来源，`/__account-mock/` 不会被重定向到 `127.0.0.1`。手机上同样要看到 `window.isSecureContext === true`，并且没有发往 `supabase.co` 的请求。
 
 可以这样验收：
 

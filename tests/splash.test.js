@@ -291,7 +291,7 @@ const flush = () => new Promise(r => setImmediate(r));
   assert.ok(html.indexOf('splash.js?v=2') > html.indexOf('<body>') && html.indexOf('splash.js?v=2') < html.indexOf('<nav id="nav"'));
   assert.ok(sw.includes('./splash.js?v=2'));
   assert.ok(html.includes('style.css?v=40') && sw.includes('./style.css?v=40'));
-  assert.ok(html.includes('sw.js?v=67') && sw.includes("const CACHE = 'dog-verb-shell-v77'"));
+  assert.ok(html.includes('sw.js?v=68') && sw.includes("const CACHE = 'dog-verb-shell-v78'"));
   assert.ok(!/SHELL = \[[\s\S]*\.mp4[\s\S]*\];/.test(sw.split('self.addEventListener')[0].split('const SHELL')[1]), 'mp4 not precached');
   assert.ok(css.includes('#dv-splash{position:fixed;inset:0') && css.includes('object-fit:contain') && !/#dv-splash[\s\S]*object-fit:cover/.test(css));
   assert.ok(css.includes('#FFFCF7') && css.includes('env(safe-area-inset-top)') && css.includes('env(safe-area-inset-right)'));

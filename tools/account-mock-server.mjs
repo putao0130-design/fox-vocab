@@ -3,7 +3,10 @@
 // still sees the same accounts. Sample codes only: the fixed code is 000000.
 //
 //   node tools/account-mock-server.mjs
-//   http://127.0.0.1:8765/?accountTest=1#settings
+//   Computer: http://127.0.0.1:8765/?accountTest=1#settings
+//   Phone: an HTTPS tunnel in front of this process, then
+//   https://<tunnel-host>/?accountTest=1#settings
+// The tunnel is same-origin. This file does not redirect to a fixed host.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +19,8 @@ function arg(name, fallback) {
   const i = args.indexOf(name);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 }
-const port = Number(arg('--port', '8765'));
+const port = Number(arg('--port', process.env.PORT || '8765'));
+const host = arg('--host', process.env.HOST || '0.0.0.0');
 const statePath = path.resolve(arg('--state', path.join(root, 'tools', '.account-mock-state.json')));
 
 function loadState() {
@@ -152,7 +156,8 @@ function serveFile(res, urlPath) {
 }
 
 const httpServer = http.createServer(function (req, res) {
-  const url = new URL(req.url, 'http://127.0.0.1');
+  // Base is only for parsing the path. It is not a redirect or a public origin.
+  const url = new URL(req.url || '/', 'http://localhost');
   if (url.pathname.indexOf('/__account-mock/') === 0) {
     const name = url.pathname.slice('/__account-mock/'.length);
     let raw = '';
@@ -168,7 +173,9 @@ const httpServer = http.createServer(function (req, res) {
   serveFile(res, url.pathname);
 });
 
-httpServer.listen(port, '0.0.0.0', function () {
-  console.log('account mock on http://127.0.0.1:' + port + '/?accountTest=1#settings');
+httpServer.listen(port, host, function () {
+  console.log('account mock listening on ' + host + ':' + port);
+  console.log('computer http://127.0.0.1:' + port + '/?accountTest=1#settings');
+  console.log('phone needs an HTTPS tunnel to this port, then https://<tunnel-host>/?accountTest=1#settings');
   console.log('state ' + statePath);
 });

@@ -69,6 +69,7 @@ async function main() {
   const { createAccountController } = await import('../account-controller.mjs');
   const { previewHtml, SAMPLE_PREVIEW } = await import('../account-ui.mjs');
   const { projectEvents, captureDelta } = await import('../account-migrate.mjs');
+  const { randomId } = await import('../account-id.mjs');
 
   const core = fs.readFileSync(path.join(ROOT, 'account-sync.mjs'));
   check(crypto.createHash('sha256').update(core).digest('hex') === '81d54683a0815b98797b6e49d393709a3e2e9365813973026eccd0fa76eabf42', 'account-sync.mjs is unchanged');
@@ -349,6 +350,27 @@ async function main() {
   try { createLocalMockApi({ base: 'https://example.supabase.co', getToken: function () { return ''; } }); }
   catch (e) { localThrew = true; }
   check(localThrew, 'the local client refuses a supabase host');
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const fixed = randomId({ randomUUID: function () { return '11111111-1111-4111-8111-111111111111'; } });
+  check(fixed === '11111111-1111-4111-8111-111111111111', 'randomUUID is used when it exists');
+  let n = 1;
+  const ids = [];
+  for (let i = 0; i < 8; i++) {
+    ids.push(randomId({
+      getRandomValues: function (buf) {
+        for (let b = 0; b < buf.length; b++) buf[b] = (n + b * 3) & 255;
+        n += 19;
+      }
+    }));
+  }
+  check(ids.every(function (id) { return uuidRe.test(id); }), 'getRandomValues fallback is a v4 uuid');
+  check(new Set(ids).size === ids.length, 'fallback ids are unique');
+  const mathId = randomId({});
+  check(uuidRe.test(mathId), 'Math.random fallback is a v4 uuid when randomUUID is absent');
+  const mockSrc = fs.readFileSync(path.join(ROOT, 'tools/account-mock-server.mjs'), 'utf8');
+  check(mockSrc.includes('process.env.PORT') && mockSrc.includes('process.env.HOST'), 'mock server honors PORT and HOST');
+  check(!/location:\s*http:\/\/127\.0\.0\.1/i.test(mockSrc), 'mock server does not redirect to 127.0.0.1');
+  check(!/crypto\.randomUUID/.test(fs.readFileSync(path.join(ROOT, 'account-boot.js'), 'utf8')), 'boot does not call randomUUID directly');
   check(ui.includes('将绑定到：') && ui.includes('已经绑定到另一个账号'), 'the confirm screen names the email and the rejection');
 
   let captured = null;
@@ -385,8 +407,8 @@ async function main() {
 
   const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  check(index.includes('account-boot.js?v=5') && index.includes('style.css?v=40') && index.includes('sw.js?v=67'), 'page pins were bumped');
-  check(sw.includes("const CACHE = 'dog-verb-shell-v77'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
+  check(index.includes('account-boot.js?v=6') && index.includes('style.css?v=40') && index.includes('sw.js?v=68'), 'page pins were bumped');
+  check(sw.includes("const CACHE = 'dog-verb-shell-v78'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
   check(!fs.readFileSync(path.join(ROOT, 'sync-app.js'), 'utf8').includes('account-boot'), 'pairing flow file was not rewritten');
 
   console.log('account-sync tests ok: ' + passed + ' checks passed');

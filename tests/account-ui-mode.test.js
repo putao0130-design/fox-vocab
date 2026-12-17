@@ -52,7 +52,7 @@ async function main() {
   let stderr = '';
   child.stderr.on('data', function (chunk) { stderr += chunk; });
   try {
-    await waitFor(child.stdout, 'account mock on', child);
+    await waitFor(child.stdout, 'account mock listening', child);
     const browser = await puppeteer.launch({
       executablePath: CHROME,
       headless: 'new',
