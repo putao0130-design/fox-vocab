@@ -36,6 +36,10 @@ export function createAccountServer(opts) {
   const eventsByUser = new Map();
   const seqByUser = new Map();
   const binds = new Map();
+  const spaceOwners = new Map();
+  const deviceSecrets = [];
+  const fixedCode = opts && opts.fixedCode;
+  if (opts && opts.state) restoreState(opts.state);
   const server = {
     delayMs: 0,
     maxPage: 0,
@@ -44,13 +48,13 @@ export function createAccountServer(opts) {
     failPullOnCall: 0,
     pushCalls: 0,
     pullCalls: 0,
-    writeCount: 0,
+    writeCount: (opts && opts.state && opts.state.writeCount) || 0,
     now: function () { return clock(); },
     async requestOtp(email) {
       const key = String(email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key)) return { ok: false, error: 'bad-email' };
       // Tests read this through debugCode. Production delivery is Supabase Auth email OTP.
-      const token = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+      const token = fixedCode || String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
       codes.set(key, { code: token, expiresAt: server.now() + OTP_TTL_MS });
       return { ok: true, sent: true };
     },
@@ -85,6 +89,7 @@ export function createAccountServer(opts) {
         expiresAt: server.now() + (ttlMs || 30 * 24 * 60 * 60 * 1000)
       };
       devices.set(hash, row);
+      deviceSecrets.push({ token: token, hash: hash });
       return { token: token, spaceId: row.spaceId, deviceId: row.deviceId, role: row.role };
     },
     async revokeDevice(token) {
@@ -165,38 +170,90 @@ export function createAccountServer(opts) {
           newWords: plan.imported.extras.length,
           customBooks: plan.imported.books.length,
           days: plan.imported.days.length
-        }
+        },
+        targetEmail: gate.user.email
       };
     },
     async confirm(token, body) {
-      const before = server.writeCount;
+      const beforeWrites = server.writeCount;
+      const beforeEvents = (eventsByUser.get(server.userFrom(token) && server.userFrom(token).userId) || []).length;
       const gate = await gateBind(token, body);
       if (gate.error) return { ok: false, error: gate.error, wrote: false, applied: false };
       const snapshot = body.snapshot;
       const migrationId = await migrationIdFor(snapshot);
-      const bindKey = gate.user.userId + '\n' + migrationId;
-      if (binds.has(bindKey)) {
-        return { ok: true, applied: false, noop: true, wrote: false, migrationId: migrationId, conflicts: binds.get(bindKey).conflicts };
+      const spaceId = gate.device.spaceId;
+      const owner = spaceOwners.get(spaceId);
+      // The account is the session user. A body email or user id cannot retarget the bind.
+      if (owner && owner.userId === gate.user.userId) {
+        return {
+          ok: true, applied: false, noop: true, wrote: false, migrationId: owner.migrationId || migrationId,
+          conflicts: owner.conflicts || [], targetEmail: gate.user.email
+        };
       }
+      if (owner) {
+        return { ok: false, error: 'space-already-bound', wrote: false, applied: false, targetEmail: gate.user.email };
+      }
+      spaceOwners.set(spaceId, { userId: gate.user.userId, email: gate.user.email, migrationId: migrationId, pending: true });
       const learning = projectEvents(server.eventsOf(token));
       const plan = buildLegacyPlan(snapshot, learning);
       const event = {
         id: 'bind:' + migrationId,
         type: 'legacy-bind',
         migrationId: migrationId,
-        spaceId: gate.device.spaceId,
+        spaceId: spaceId,
         imported: plan.imported,
         conflicts: plan.conflicts
       };
-      const pushed = await server.push(token, { events: [event], userId: 'ignored' });
-      if (!pushed || !pushed.ackedIds || pushed.ackedIds.indexOf(event.id) < 0) {
-        return { ok: false, error: 'bind-failed', wrote: server.writeCount !== before, applied: false };
+      let pushed;
+      try {
+        pushed = await server.push(token, { events: [event], userId: 'ignored', email: 'ignored@example.com' });
+      } catch (err) {
+        if (spaceOwners.get(spaceId) && spaceOwners.get(spaceId).pending) spaceOwners.delete(spaceId);
+        throw err;
       }
-      binds.set(bindKey, { migrationId: migrationId, spaceId: gate.device.spaceId, conflicts: plan.conflicts, at: server.now() });
+      if (!pushed || !pushed.ackedIds || pushed.ackedIds.indexOf(event.id) < 0) {
+        if (spaceOwners.get(spaceId) && spaceOwners.get(spaceId).pending) spaceOwners.delete(spaceId);
+        return { ok: false, error: 'bind-failed', wrote: server.writeCount !== beforeWrites, applied: false };
+      }
+      const record = { userId: gate.user.userId, email: gate.user.email, migrationId: migrationId, conflicts: plan.conflicts, at: server.now() };
+      spaceOwners.set(spaceId, record);
+      binds.set(gate.user.userId + '\n' + migrationId, record);
       server.writeCount += 1;
-      return { ok: true, applied: true, noop: false, wrote: true, migrationId: migrationId, conflicts: plan.conflicts };
+      if ((eventsByUser.get(gate.user.userId) || []).length < beforeEvents) {
+        return { ok: false, error: 'bind-failed', wrote: false, applied: false };
+      }
+      return { ok: true, applied: true, noop: false, wrote: true, migrationId: migrationId, conflicts: plan.conflicts, targetEmail: gate.user.email };
+    },
+    exportState() {
+      return {
+        users: Array.from(usersByEmail.entries()),
+        sessions: Array.from(sessions.entries()),
+        codes: Array.from(codes.entries()),
+        devices: Array.from(devices.entries()),
+        deviceSecrets: deviceSecrets.slice(),
+        events: Array.from(eventsByUser.entries()),
+        seq: Array.from(seqByUser.entries()),
+        binds: Array.from(binds.entries()),
+        spaceOwners: Array.from(spaceOwners.entries()),
+        writeCount: server.writeCount
+      };
     }
   };
+
+  function restoreState(state) {
+    function fill(map, entries) {
+      (entries || []).forEach(function (pair) { map.set(pair[0], pair[1]); });
+    }
+    fill(usersByEmail, state.users);
+    fill(sessions, state.sessions);
+    fill(codes, state.codes);
+    fill(devices, state.devices);
+    fill(eventsByUser, state.events);
+    fill(seqByUser, state.seq);
+    fill(binds, state.binds);
+    fill(spaceOwners, state.spaceOwners);
+    (state.deviceSecrets || []).forEach(function (row) { deviceSecrets.push(row); });
+  }
 
   async function deviceRow(token) {
     if (!token || typeof token !== 'string') return null;

@@ -64,7 +64,7 @@ async function main() {
   const { createAccountSync } = await import('../account-sync.mjs');
   const { createAccountStore } = await import('../account-store.mjs');
   const { createAccountServer } = await import('../account-server.mjs');
-  const { createSessionApi, createSupabaseAccountApi, createSupabaseEmailOtp } = await import('../account-api.mjs');
+  const { createSessionApi, createSupabaseAccountApi, createSupabaseEmailOtp, createLocalMockApi } = await import('../account-api.mjs');
   const { createAccountLoop, bindAccountSync } = await import('../account-loop.mjs');
   const { createAccountController } = await import('../account-controller.mjs');
   const { previewHtml, SAMPLE_PREVIEW } = await import('../account-ui.mjs');
@@ -81,8 +81,11 @@ async function main() {
   check(sql.includes('(SELECT auth.uid()) = user_id'), 'policies compare auth.uid()');
   check(!/p_user_id/i.test(sql), 'no client account-id parameter');
   check(sql.includes(" - 'userId'") && sql.includes('NEW.user_id := auth.uid()'), 'payload account ids are not trusted');
-  const previewFn = sql.split('FUNCTION public.dogverb_account_preview')[1].split('FUNCTION public.dogverb_account_confirm')[0];
+  const previewFn = sql.split('FUNCTION public.dogverb_account_preview')[1].split('$$;')[0];
   check(previewFn && !/insert into/i.test(previewFn), 'preview function does not insert');
+  check(sql.includes('dogverb_space_owner') && sql.includes('space-already-bound'), 'one space can belong to only one account');
+  const confirmFn = sql.split('FUNCTION public.dogverb_account_confirm')[1].split('$$;')[0];
+  check(confirmFn.indexOf('claim_space') !== -1 && confirmFn.indexOf('claim_space') < confirmFn.indexOf('INSERT INTO public.dogverb_account_events'), 'the space claim is decided before any import');
   check(sql.includes('ON CONFLICT (user_id, event_id) DO NOTHING'), 'duplicate event ids do not insert twice');
   check(sql.includes('authorized_device'), 'bind requires a device token lookup');
   check(!/eyJ[A-Za-z0-9_-]{8,}\./.test(sql), 'migration has no jwt');
@@ -256,6 +259,19 @@ async function main() {
   check(bound.applied === true && bound.wrote === true, 'confirm binds once');
   const again = await server.confirm(first.accessToken, { snapshot: legacy, deviceToken: member.token });
   check(again.noop === true && again.applied === false && again.wrote === false, 'confirming again does not import twice');
+  const aEventIds = server.eventsOf(first.accessToken).map(function (event) { return event.id; }).join(',');
+  const bEventIds = server.eventsOf(other.accessToken).map(function (event) { return event.id; }).join(',');
+  const pendingA = createAccountStore({ userId: first.user.id, deviceId: 'shared-phone' });
+  await pendingA.commitLocal([dayEvent('a-only-pending', '2026-12-11', 1)], { v: 2, days: {} });
+  const cross = await server.confirm(other.accessToken, {
+    snapshot: legacy, deviceToken: member.token, userId: first.user.id, email: first.user.email
+  });
+  check(cross.error === 'space-already-bound' && cross.wrote === false && cross.applied === false, 'a second email is rejected');
+  check(server.eventsOf(first.accessToken).map(function (event) { return event.id; }).join(',') === aEventIds, 'A is unchanged after the rejected bind');
+  check(server.eventsOf(other.accessToken).map(function (event) { return event.id; }).join(',') === bEventIds, 'B is unchanged after the rejected bind');
+  const pendingB = createAccountStore({ userId: other.user.id, deviceId: 'shared-phone' });
+  check((await pendingB.pending(10)).length === 0, 'A pending events are not in B');
+  check((await pendingA.pending(10)).some(function (event) { return event.id === 'a-only-pending'; }), 'A still has its own pending event');
   const view = projectEvents(server.eventsOf(first.accessToken));
   check(view.cards['sample\nanalyse'].card.reps === 9, 'the conflicting schedule was not overwritten');
   check(view.cards['sample\nmeadow'].card.reps === 1, 'a word that existed only on the device was kept');
@@ -297,6 +313,20 @@ async function main() {
   check(backups === 1 && report.ok === true && report.wrote === false, 'preview backs up first and writes nothing');
   const denied = await ctrl.preview(legacySnapshot(), '');
   check(denied.error === 'bind-not-allowed' && backups === 2, 'an unauthorized device still does not get a bind');
+  const boundOnce = await ctrl.confirm(legacySnapshot(), ctrlDevice.token);
+  check(boundOnce.applied === true, 'the signed-in account can bind its own device');
+  const aAfter = ctrlServer.eventsOf(ctrlUser.accessToken).map(function (event) { return event.id; }).join(',');
+  const bUser = await login(ctrlServer, 'other-writer@example.com');
+  await ctrl.logout();
+  await ctrl.login({ accessToken: bUser.accessToken, userId: bUser.user.id, email: bUser.user.email }, { v: 2, books: {}, customBooks: [], days: {} });
+  check((await ctrl.store().pending(10)).length === 0, 'logging in as B does not take A pending queue');
+  const aStill = await createAccountStore({ userId: ctrlUser.user.id, deviceId: 'writer-device' }).pending(10);
+  check(aStill.map(function (event) { return event.id; }).join(',') === pending.map(function (event) { return event.id; }).join(','), 'A pending queue stays on A');
+  await ctrl.preview(legacySnapshot(), ctrlDevice.token);
+  const rejectedBind = await ctrl.confirm(legacySnapshot(), ctrlDevice.token);
+  check(rejectedBind.error === 'space-already-bound' && rejectedBind.wrote === false, 'B cannot bind a space owned by A');
+  check(ctrlServer.eventsOf(ctrlUser.accessToken).map(function (event) { return event.id; }).join(',') === aAfter, 'A data stays after B is rejected');
+  check(ctrlServer.eventsOf(bUser.accessToken).length === 0, 'B did not receive A records');
 
   const html = previewHtml(SAMPLE_PREVIEW);
   check(html.includes('生词') && html.includes('复习计划') && html.includes('自建词书') && html.includes('每日记录'), 'preview copy lists the five groups');
@@ -308,6 +338,14 @@ async function main() {
   check(boot.includes('bindAccountSync') && boot.includes('onStartup') && boot.includes('createAccountSync'), 'the page starts sync after login is restored');
   check(loopSrc.includes('visibilitychange') && loopSrc.includes("'online'"), 'foreground and reconnect schedule sync');
   check(boot.includes('demoAccount') && ui.includes('不会发送邮件'), 'demo mode does not send mail');
+  check(boot.includes("get('accountTest')") && boot.includes('/__account-mock'), 'test mode is explicit');
+  const testFn = boot.slice(boot.indexOf('function bootTest'), boot.indexOf('function bootLive'));
+  check(testFn.includes('/__account-mock') && !/supabase\.co/i.test(testFn), 'test mode does not mention or call Supabase');
+  let localThrew = false;
+  try { createLocalMockApi({ base: 'https://example.supabase.co', getToken: function () { return ''; } }); }
+  catch (e) { localThrew = true; }
+  check(localThrew, 'the local client refuses a supabase host');
+  check(ui.includes('将绑定到：') && ui.includes('已经绑定到另一个账号'), 'the confirm screen names the email and the rejection');
 
   let captured = null;
   const remote = createSupabaseAccountApi({
@@ -343,8 +381,8 @@ async function main() {
 
   const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  check(index.includes('account-boot.js?v=2') && index.includes('style.css?v=40') && index.includes('sw.js?v=65'), 'page pins were bumped');
-  check(sw.includes("const CACHE = 'dog-verb-shell-v75'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
+  check(index.includes('account-boot.js?v=4') && index.includes('style.css?v=40') && index.includes('sw.js?v=66'), 'page pins were bumped');
+  check(sw.includes("const CACHE = 'dog-verb-shell-v76'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
   check(!fs.readFileSync(path.join(ROOT, 'sync-app.js'), 'utf8').includes('account-boot'), 'pairing flow file was not rewritten');
 
   console.log('account-sync tests ok: ' + passed + ' checks passed');

@@ -40,17 +40,33 @@ CREATE TABLE IF NOT EXISTS public.dogverb_account_binds (
   CONSTRAINT dogverb_account_binds_id_len CHECK (char_length(migration_id) BETWEEN 8 AND 200)
 );
 
+-- One legacy learning space belongs to exactly one account.
+-- The account is auth.uid() at bind time, never a value from the request body.
+CREATE TABLE IF NOT EXISTS public.dogverb_space_owner (
+  space_id text PRIMARY KEY,
+  user_id uuid NOT NULL,
+  migration_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT dogverb_space_owner_len CHECK (char_length(space_id) BETWEEN 8 AND 80)
+);
+
 ALTER TABLE public.dogverb_account_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dogverb_account_events FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.dogverb_account_binds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dogverb_account_binds FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.dogverb_space_owner ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.dogverb_space_owner FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.dogverb_account_events FROM PUBLIC;
 REVOKE ALL ON TABLE public.dogverb_account_events FROM anon;
 REVOKE ALL ON TABLE public.dogverb_account_binds FROM PUBLIC;
 REVOKE ALL ON TABLE public.dogverb_account_binds FROM anon;
+REVOKE ALL ON TABLE public.dogverb_space_owner FROM PUBLIC;
+REVOKE ALL ON TABLE public.dogverb_space_owner FROM anon;
+REVOKE ALL ON TABLE public.dogverb_space_owner FROM authenticated;
 GRANT SELECT, INSERT ON TABLE public.dogverb_account_events TO authenticated;
 GRANT SELECT, INSERT ON TABLE public.dogverb_account_binds TO authenticated;
+GRANT SELECT ON TABLE public.dogverb_space_owner TO authenticated;
 
 GRANT USAGE, SELECT ON SEQUENCE public.dogverb_account_events_seq_seq TO authenticated;
 
@@ -73,6 +89,11 @@ DROP POLICY IF EXISTS dogverb_account_binds_insert ON public.dogverb_account_bin
 CREATE POLICY dogverb_account_binds_insert ON public.dogverb_account_binds
   FOR INSERT TO authenticated
   WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS dogverb_space_owner_select ON public.dogverb_space_owner;
+CREATE POLICY dogverb_space_owner_select ON public.dogverb_space_owner
+  FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
 
 CREATE OR REPLACE FUNCTION dogverb_private.force_account_owner()
 RETURNS trigger
@@ -547,11 +568,50 @@ BEGIN
 END;
 $$;
 
+-- Claims a learning space for auth.uid(). A second account is rejected and nothing is written.
+CREATE OR REPLACE FUNCTION dogverb_private.claim_space(p_space_id text, p_migration_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  owner uuid;
+BEGIN
+  IF uid IS NULL OR p_space_id IS NULL OR char_length(p_space_id) < 8 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'bind-not-allowed');
+  END IF;
+  SELECT user_id INTO owner FROM public.dogverb_space_owner WHERE space_id = p_space_id;
+  IF FOUND THEN
+    IF owner = uid THEN
+      RETURN jsonb_build_object('ok', true, 'noop', true);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'error', 'space-already-bound');
+  END IF;
+  BEGIN
+    INSERT INTO public.dogverb_space_owner (space_id, user_id, migration_id)
+    VALUES (p_space_id, uid, p_migration_id);
+  EXCEPTION WHEN unique_violation THEN
+    SELECT user_id INTO owner FROM public.dogverb_space_owner WHERE space_id = p_space_id;
+    IF owner = uid THEN
+      RETURN jsonb_build_object('ok', true, 'noop', true);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'error', 'space-already-bound');
+  END;
+  RETURN jsonb_build_object('ok', true, 'claimed', true);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION dogverb_private.claim_space(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION dogverb_private.claim_space(text, text) FROM anon;
+REVOKE ALL ON FUNCTION dogverb_private.claim_space(text, text) FROM authenticated;
+
 CREATE OR REPLACE FUNCTION public.dogverb_account_confirm(p_device_token text, p_snapshot jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
@@ -559,7 +619,8 @@ DECLARE
   device record;
   plan jsonb;
   mid text;
-  existing_conflicts jsonb;
+  claim jsonb;
+  target_email text := COALESCE(auth.jwt()->>'email', '');
 BEGIN
   IF uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'error', 'bind-not-allowed', 'wrote', false, 'applied', false);
@@ -572,13 +633,17 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'bad-snapshot', 'wrote', false, 'applied', false);
   END IF;
   mid := 'legacy:' || encode(extensions.digest(p_snapshot::text, 'sha256'), 'hex');
-  SELECT conflicts INTO existing_conflicts
-    FROM public.dogverb_account_binds
-    WHERE user_id = uid AND migration_id = mid;
-  IF FOUND THEN
+  claim := dogverb_private.claim_space(device.space_id, mid);
+  IF COALESCE(claim->>'ok', 'false') <> 'true' THEN
+    RETURN jsonb_build_object(
+      'ok', false, 'error', COALESCE(claim->>'error', 'bind-not-allowed'),
+      'wrote', false, 'applied', false, 'targetEmail', target_email
+    );
+  END IF;
+  IF COALESCE(claim->>'noop', 'false') = 'true' THEN
     RETURN jsonb_build_object(
       'ok', true, 'applied', false, 'noop', true, 'wrote', false,
-      'migrationId', mid, 'conflicts', COALESCE(existing_conflicts, '[]'::jsonb)
+      'migrationId', mid, 'targetEmail', target_email
     );
   END IF;
   plan := dogverb_private.legacy_plan(p_snapshot, dogverb_private.project_account(uid));
@@ -599,7 +664,8 @@ BEGIN
   VALUES (mid, device.space_id, COALESCE(plan->'conflicts', '[]'::jsonb), COALESCE(plan->'imported', '{}'::jsonb));
   RETURN jsonb_build_object(
     'ok', true, 'applied', true, 'noop', false, 'wrote', true,
-    'migrationId', mid, 'conflicts', COALESCE(plan->'conflicts', '[]'::jsonb)
+    'migrationId', mid, 'conflicts', COALESCE(plan->'conflicts', '[]'::jsonb),
+    'targetEmail', target_email
   );
 END;
 $$;

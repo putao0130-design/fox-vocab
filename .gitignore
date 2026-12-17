@@ -1,4 +1,5 @@
 node_modules/
+tools/.account-mock-state.json
 .env
 .env.*
 # Prepared copies for Edge Function deploy (run supabase/prepare-function.sh)

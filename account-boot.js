@@ -2,10 +2,10 @@
 // paints sample OTP and preview UI and does not call the network.
 import { createAccountSync } from './account-sync.mjs?v=1';
 import { createAccountStore } from './account-store.mjs?v=1';
-import { createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=1';
+import { createLocalMockApi, createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=2';
 import { createAccountLoop, bindAccountSync } from './account-loop.mjs?v=1';
-import { createAccountController } from './account-controller.mjs?v=1';
-import { mountAccountPanel } from './account-ui.mjs?v=2';
+import { createAccountController } from './account-controller.mjs?v=2';
+import { mountAccountPanel } from './account-ui.mjs?v=3';
 
 const SESSION_KEY = 'foxVocab.account.v1';
 const DEVICE_KEY = 'foxVocab.accountDevice';
@@ -19,6 +19,11 @@ function cfg() {
 
 function demoMode() {
   try { return new URLSearchParams(location.search).get('demoAccount') === '1'; }
+  catch (e) { return false; }
+}
+
+function testMode() {
+  try { return new URLSearchParams(location.search).get('accountTest') === '1'; }
   catch (e) { return false; }
 }
 
@@ -99,6 +104,110 @@ function bootDemo() {
     async logout() {},
     async preview() { return null; },
     async confirm() { return null; }
+  });
+}
+
+function bootTest() {
+  const base = location.origin + '/__account-mock';
+  const bannedHost = ['supabase', 'co'].join('.');
+  if (base.toLowerCase().indexOf(bannedHost) !== -1) throw new Error('本地测试不能连接 Supabase');
+  let accessToken = '';
+  let deviceToken = '';
+  const local = createLocalMockApi({
+    base: base,
+    getToken: function () { return accessToken; }
+  });
+  const deps = {
+    deviceId: deviceId(),
+    createStore: createAccountStore,
+    api: local,
+    loop: null,
+    triggers: null,
+    backup: function () {
+      const prep = globalThis.VocabSyncPrep;
+      if (!prep) return { ok: false, aborted: true };
+      const storage = {
+        getItem: function (k) { return localStorage.getItem(k); },
+        setItem: function (k, v) { localStorage.setItem(k, v); },
+        removeItem: function (k) { localStorage.removeItem(k); }
+      };
+      const result = prep.commitPrecloudBackup(storage);
+      if (prep.precloudBackupWriteFailed(result)) return { ok: false, aborted: true, reason: result && result.reason };
+      return result;
+    },
+    newId: function () { return crypto.randomUUID(); },
+    onSession: function (sess) {
+      accessToken = sess ? sess.accessToken : '';
+      writeSession(sess);
+    }
+  };
+  const controller = createAccountController(deps);
+  const engine = createAccountSync({
+    store: {
+      pending: function (n) { const box = controller.store(); return box ? box.pending(n) : Promise.resolve([]); },
+      ack: function (ids) { const box = controller.store(); return box ? box.ack(ids) : Promise.resolve({ removed: 0 }); },
+      cursor: function () { const box = controller.store(); return box ? box.cursor() : Promise.resolve(0); },
+      applyPage: function (page) { const box = controller.store(); if (!box) throw new Error('未登录'); return box.applyPage(page); }
+    },
+    api: {
+      push: function (events) {
+        if (!controller.token()) throw new Error('未登录');
+        return local.push(events);
+      },
+      pull: function (query) {
+        if (!controller.token()) return Promise.resolve({ events: [], nextCursor: (query && query.after) || 0, hasMore: false });
+        return local.pull(query);
+      }
+    }
+  });
+  const loop = createAccountLoop({
+    sync: engine,
+    setTimer: function (fn, ms) { return setTimeout(fn, ms); },
+    clearTimer: function (id) { clearTimeout(id); }
+  });
+  deps.loop = loop;
+  const bag = controller;
+  const triggers = bindAccountSync({ loop: loop, documentRef: document, windowRef: window });
+  deps.triggers = triggers;
+  local.bootstrap().then(function (info) {
+    deviceToken = (info && info.deviceToken) || '';
+    try { localStorage.setItem('foxVocab.accountTestDevice', deviceToken); } catch (e) { /* ignore */ }
+    const saved = readSession();
+    if (saved && saved.accessToken && saved.userId) {
+      accessToken = saved.accessToken;
+      return bag.restore(saved, readState()).then(function () { return triggers.onStartup(true); });
+    }
+    return null;
+  }).catch(function () {});
+  const prevSave = globalThis.__dogverbAfterSave;
+  globalThis.__dogverbAfterSave = function (state) {
+    if (typeof prevSave === 'function') prevSave(state);
+    bag.onLocalSave(state);
+  };
+  attach({
+    demo: false,
+    testMode: true,
+    session: null,
+    sessionEmail: function () {
+      const sess = bag.session();
+      return sess && sess.email || '';
+    },
+    requestOtp: function (email) { return local.requestOtp(email); },
+    verifyOtp: async function (email, code) {
+      const sess = await local.verifyOtp(email, code);
+      await bag.login(sess, readState());
+      return sess;
+    },
+    logout: function () { return bag.logout(); },
+    preview: function () { return bag.preview(readState(), deviceToken); },
+    confirm: async function () {
+      const result = await bag.confirm(readState(), deviceToken);
+      if (result && result.applied) {
+        const pulled = await loop.kick();
+        await bag.afterSync(pulled, readState, globalThis.__dogverbApplyRemote, localStorage.getItem('foxVocab.syncOn') === '1');
+      }
+      return result;
+    }
   });
 }
 
@@ -183,6 +292,10 @@ function bootLive() {
   attach({
     demo: false,
     session: saved && saved.email ? saved : null,
+    sessionEmail: function () {
+      const sess = controller.session();
+      return sess && sess.email || '';
+    },
     requestOtp: function (email) {
       if (!otp) throw new Error('账号同步还没接通');
       return otp.request(email);
@@ -209,5 +322,6 @@ function bootLive() {
   });
 }
 
-if (demoMode()) bootDemo();
+if (testMode()) bootTest();
+else if (demoMode()) bootDemo();
 else bootLive();

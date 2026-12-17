@@ -75,7 +75,11 @@ export function createAccountController(deps) {
     async preview(snapshot, deviceToken) {
       if (!session) return { ok: false, error: 'bind-not-allowed', wrote: false };
       const backup = await deps.backup();
-      if (!backup || backup.ok === false || backup.aborted) {
+      const prep = globalThis.VocabSyncPrep;
+      const failed = prep && typeof prep.precloudBackupWriteFailed === 'function'
+        ? prep.precloudBackupWriteFailed(backup)
+        : (!backup || backup.ok === false);
+      if (failed) {
         return { ok: false, error: 'backup-failed', wrote: false, backup: backup || null };
       }
       const result = await deps.api.preview(snapshot, deviceToken);

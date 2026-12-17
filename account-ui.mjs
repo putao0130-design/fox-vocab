@@ -64,7 +64,8 @@ function panelHtml() {
     '<label class="field">验证码<input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="6 位验证码"></label>' +
     '<div class="row"><button type="button" class="primary" id="account-verify">验证并登录</button><button type="button" class="ghost" id="account-logout" hidden>退出登录</button></div>' +
     '<div id="account-migrate"><div class="ctitle">迁移原来的学习进度</div>' +
-    '<p class="hint">要先登录，并且这台设备已经是原学习空间里授权的设备。会先做一份不可覆盖的本机备份。预览只展示，不会写入。两边不一样的地方记为冲突，不会用一边覆盖另一边。确认绑定只会导入一次。</p>' +
+    '<p class="hint">要先登录，并且这台设备已经是原学习空间里授权的设备。会先做一份不可覆盖的本机备份。预览只展示，不会写入。两边不一样的地方记为冲突，不会用一边覆盖另一边。一个学习空间只能绑定一个账号。同一个账号再次确认不会重复导入；换一个邮箱会被拒绝，原来的进度不会改动。</p>' +
+    '<div id="account-bind-target" class="hint"></div>' +
     '<div class="row"><button type="button" class="ghost" id="account-preview">备份并预览</button><button type="button" class="primary" id="account-confirm" disabled>确认绑定</button></div>' +
     '<div id="account-preview-box"></div></div></div>';
 }
@@ -86,8 +87,20 @@ export function mountAccountPanel(root, hooks) {
   const previewBox = host.querySelector('#account-preview-box');
   const confirmBtn = host.querySelector('#account-confirm');
   const logoutBtn = host.querySelector('#account-logout');
+  const target = host.querySelector('#account-bind-target');
   const demo = !!(hooks && hooks.demo);
+  const testMode = !!(hooks && hooks.testMode);
   function say(text) { if (status) status.textContent = text; }
+  function sessionEmail() {
+    if (hooks && typeof hooks.sessionEmail === 'function') return hooks.sessionEmail() || '';
+    return '';
+  }
+  function showTarget(email) {
+    if (!target) return;
+    target.textContent = email
+      ? ('将绑定到：' + email + '。请确认这就是你要使用的账号。一个学习空间只能绑定这一个账号。')
+      : '';
+  }
   function showSession(sess) {
     if (logoutBtn) logoutBtn.hidden = !sess;
     if (sess && email) email.value = sess.email || email.value;
@@ -97,9 +110,18 @@ export function mountAccountPanel(root, hooks) {
     say('示例数据。不会发送邮件，也不会连接现有学习空间。');
     if (previewBox) previewBox.innerHTML = previewHtml(SAMPLE_PREVIEW);
     if (confirmBtn) confirmBtn.disabled = true;
+  } else if (testMode) {
+    say('本地测试模式。不会连接 Supabase。验证码固定是 000000。');
   }
   host.querySelector('#account-send').onclick = async function () {
     if (demo) { say('示例模式不会发送邮件，也不会连接现有的学习空间。'); return; }
+    if (testMode) {
+      try {
+        await hooks.requestOtp(email.value);
+        say('本地测试模式不会发信。请输入 000000。');
+      } catch (err) { say(err && err.message ? err.message : '验证码没有发出'); }
+      return;
+    }
     try {
       say('正在发送验证码');
       await hooks.requestOtp(email.value);
@@ -119,6 +141,7 @@ export function mountAccountPanel(root, hooks) {
     if (hooks.logout) await hooks.logout();
     showSession(null);
     if (confirmBtn) confirmBtn.disabled = true;
+    showTarget('');
     if (previewBox && !demo) previewBox.innerHTML = '';
   };
   host.querySelector('#account-preview').onclick = async function () {
@@ -136,17 +159,27 @@ export function mountAccountPanel(root, hooks) {
         return;
       }
       if (previewBox) previewBox.innerHTML = previewHtml(report);
+      const who = report.targetEmail || sessionEmail();
+      showTarget(who);
       if (confirmBtn) confirmBtn.disabled = false;
-      say(report.conflicts && report.conflicts.length ? '预览好了。有冲突的项目不会互相覆盖。' : '预览好了。预览没有写入。');
+      say((report.conflicts && report.conflicts.length ? '预览好了。有冲突的项目不会互相覆盖。' : '预览好了。预览没有写入。') + (who ? ' 将绑定到 ' + who + '。' : ''));
     } catch (err) { say(err && err.message ? err.message : '预览没有完成'); }
   };
   confirmBtn.onclick = async function () {
     if (demo) { say('示例模式不会绑定，也不会导入。'); return; }
+    const who = sessionEmail();
     try {
       const result = await hooks.confirm();
-      if (result && result.noop) { say('已经绑定过，没有再次导入。'); return; }
-      if (result && result.applied) { say('已绑定。冲突项保持原样，没有互相覆盖。'); confirmBtn.disabled = true; return; }
-      say('没有绑定。');
+      if (result && result.error === 'space-already-bound') {
+        say('这个学习空间已经绑定到另一个账号，不能再绑到 ' + (who || '当前邮箱') + '。原来的进度没有改动。');
+        return;
+      }
+      if (result && result.noop) { say('已经绑定到 ' + (result.targetEmail || who || '这个账号') + '，没有再次导入。'); return; }
+      if (result && result.applied) {
+        say('已绑定到 ' + (result.targetEmail || who || '这个账号') + '。冲突项保持原样，没有互相覆盖。');
+        return;
+      }
+      say(result && result.error === 'backup-failed' ? '备份没有写成，没有绑定。' : '没有绑定。');
     } catch (err) { say(err && err.message ? err.message : '没有绑定'); }
   };
   if (hooks && hooks.session) showSession(hooks.session);

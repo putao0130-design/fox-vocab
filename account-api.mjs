@@ -41,6 +41,35 @@ async function readJson(res) {
   try { return await res.json(); } catch (e) { return {}; }
 }
 
+export function createLocalMockApi({ base, getToken, fetchImpl }) {
+  const root = String(base || '').replace(/\/$/, '');
+  if (/supabase\.co/i.test(root)) throw new Error('本地测试不能连接 Supabase');
+  const fetchFn = fetchImpl || globalThis.fetch;
+  async function post(path, body) {
+    const token = typeof getToken === 'function' ? await getToken() : getToken;
+    const res = await fetchFn(root + path, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: token ? 'Bearer ' + token : ''
+      },
+      body: JSON.stringify(body || {})
+    });
+    const data = await readJson(res);
+    if (!res.ok) throw new Error((data && data.error) || '本地测试服务没有连上');
+    return data;
+  }
+  return {
+    push(events) { return post('/push', { events: cleanEvents(events) }); },
+    pull(query) { return post('/pull', { after: query && query.after, limit: query && query.limit }); },
+    preview(snapshot, deviceToken) { return post('/preview', { snapshot: snapshot, deviceToken: deviceToken }); },
+    confirm(snapshot, deviceToken) { return post('/confirm', { snapshot: snapshot, deviceToken: deviceToken }); },
+    requestOtp(email) { return post('/otp', { email: email }); },
+    verifyOtp(email, code) { return post('/verify', { email: email, code: code }); },
+    bootstrap() { return post('/bootstrap', {}); }
+  };
+}
+
 export function createSupabaseAccountApi({ url, anonKey, getToken, fetchImpl, onUnauthorized }) {
   const fetchFn = fetchImpl || globalThis.fetch;
   async function rpc(name, args, attempt) {
