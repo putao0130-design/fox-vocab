@@ -3,10 +3,10 @@
 import { randomId } from './account-id.mjs?v=1';
 import { createAccountSync } from './account-sync.mjs?v=1';
 import { createAccountStore } from './account-store.mjs?v=1';
-import { createLocalMockApi, createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=2';
+import { createSupabaseAccountApi, createSupabaseEmailOtp } from './account-api.mjs?v=2';
 import { createAccountLoop, bindAccountSync } from './account-loop.mjs?v=1';
 import { createAccountController } from './account-controller.mjs?v=4';
-import { mountAccountPanel } from './account-ui.mjs?v=4';
+import { mountAccountPanel } from './account-ui.mjs?v=5';
 
 const SESSION_KEY = 'foxVocab.account.v1';
 const DEVICE_KEY = 'foxVocab.accountDevice';
@@ -122,19 +122,47 @@ function bootDemo() {
 }
 
 function bootTest() {
-  const base = location.origin + '/__account-mock';
-  const bannedHost = ['supabase', 'co'].join('.');
-  if (base.toLowerCase().indexOf(bannedHost) !== -1) throw new Error('本地测试不能连接 Supabase');
   let accessToken = '';
   let deviceToken = '';
-  const local = createLocalMockApi({
-    base: base,
-    getToken: function () { return accessToken; }
+  let local = null;
+  const ready = import('./account-browser-mock.mjs?v=1').then(function (mod) {
+    return mod.createBrowserAccountMock({
+      accountTest: true,
+      getToken: function () { return accessToken; }
+    });
+  }).then(function (api) {
+    local = api;
+    globalThis.__dogverbAccountTestDebug = function () { return api.debug(); };
+    globalThis.__dogverbResetAccountTest = function () { return resetTest(); };
+    return api;
   });
+  function gate() {
+    return ready.then(function () {
+      if (!local) throw new Error('本地测试没有准备好');
+      return local;
+    });
+  }
+  async function resetTest() {
+    const api = await gate();
+    await api.reset();
+    accessToken = '';
+    deviceToken = '';
+    writeSession(null);
+    try { localStorage.removeItem('foxVocab.accountTestDevice'); } catch (e) { /* ignore */ }
+    location.reload();
+  }
+  const api = {
+    push: function (events) { return gate().then(function (mock) { return mock.push(events); }); },
+    pull: function (query) { return gate().then(function (mock) { return mock.pull(query); }); },
+    preview: function (snapshot, token) { return gate().then(function (mock) { return mock.preview(snapshot, token); }); },
+    confirm: function (snapshot, token) { return gate().then(function (mock) { return mock.confirm(snapshot, token); }); },
+    requestOtp: function (email) { return gate().then(function (mock) { return mock.requestOtp(email); }); },
+    verifyOtp: function (email, code) { return gate().then(function (mock) { return mock.verifyOtp(email, code); }); }
+  };
   const deps = {
     deviceId: deviceId(),
     createStore: createAccountStore,
-    api: local,
+    api: api,
     loop: null,
     triggers: null,
     backup: function () {
@@ -166,11 +194,11 @@ function bootTest() {
     api: {
       push: function (events) {
         if (!controller.token()) throw new Error('未登录');
-        return local.push(events);
+        return api.push(events);
       },
       pull: function (query) {
         if (!controller.token()) return Promise.resolve({ events: [], nextCursor: (query && query.after) || 0, hasMore: false });
-        return local.pull(query);
+        return api.pull(query);
       }
     }
   });
@@ -184,7 +212,9 @@ function bootTest() {
   const triggers = bindAccountSync({ loop: loop, documentRef: document, windowRef: window });
   deps.triggers = triggers;
   const watch = sessionWatch(bag);
-  local.bootstrap().then(function (info) {
+  ready.then(function (api) {
+    return api.bootstrap();
+  }).then(function (info) {
     deviceToken = (info && info.deviceToken) || '';
     try { localStorage.setItem('foxVocab.accountTestDevice', deviceToken); } catch (e) { /* ignore */ }
     const saved = readSession();
@@ -206,13 +236,15 @@ function bootTest() {
     currentSession: watch.currentSession,
     watchSession: watch.watchSession,
     sessionEmail: watch.sessionEmail,
-    requestOtp: function (email) { return local.requestOtp(email); },
+    requestOtp: function (email) { return api.requestOtp(email); },
     verifyOtp: async function (email, code) {
-      const sess = await local.verifyOtp(email, code);
+      const sess = await api.verifyOtp(email, code);
+      accessToken = sess.accessToken;
       await bag.login(sess, readState());
       return sess;
     },
     logout: function () { return bag.logout(); },
+    resetTest: function () { return resetTest(); },
     preview: function () { return bag.preview(readState(), deviceToken); },
     confirm: async function () {
       const result = await bag.confirm(readState(), deviceToken);

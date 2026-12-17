@@ -28,33 +28,42 @@ SQL 还没跑的时候，页面上的「发送验证码」会打到现有项目�
 
 ## 本地测试模式（可以真正点「确认绑定」）
 
-这个模式只连本机的模拟服务，验证码固定是 `000000`，不会发信，也不会访问 `supabase.co`。页面请求的是同一个来源下的 `/__account-mock/`，不写死后端地址。模拟服务把账号状态写在 `tools/.account-mock-state.json`，所以关掉页面再打开，登录和绑定还在。不要把正在用的配对码或学习邮箱填进来。
+`?accountTest=1` 把整套模拟账号放在浏览器里，不需要一直开着的后端。验证码固定是 `000000`。登录、绑定和同步都写在单独的 IndexedDB 库 `dogverb-account-test-mock` 里；如果这个浏览器没有 IndexedDB，就写在 `localStorage` 的 `foxVocab.accountTestMock.v1`。这和真正的学习记录、配对数据不是同一个库。关掉页面再打开，登录和绑定还在。页面上的「清空测试数据」会清掉这些测试账号，不会清正在用的词书进度。
 
-在仓库根目录执行：
+这个模式不会发信，也不会向任何后端发请求，包括 `supabase.co` 和 `/__account-mock/`。不要把正在用的配对码或学习邮箱填进来。
+
+静态站点用相对路径。地址要带目录结尾的 `/`，查询参数和设置页锚点保持这样：
+
+`/?accountTest=1#settings`
+
+放在子路径时同样成立，例如 `https://<主机>/fox-vocab/?accountTest=1#settings`。服务端只需要按目录提供仓库根目录里的文件。`sw.js` 的作用域是它所在的那一层目录，导航失败时回退的也是这一层的 `./index.html`，不会改写查询参数。
+
+电脑可以在仓库根目录执行：
 
 ```bash
-node tools/account-mock-server.mjs
+python3 -m http.server 8765
 ```
 
-端口和监听地址可以用环境变量 `PORT`、`HOST`，或参数 `--port`、`--host`。默认是 `8765` 和 `0.0.0.0`。
-
-电脑验收用本机地址（这是安全上下文）：
+然后打开：
 
 `http://127.0.0.1:8765/?accountTest=1#settings`
 
-打开后在控制台确认 `window.isSecureContext` 为 `true`。网络面板里不能出现发往 `supabase.co` 的请求。
+打开后在控制台确认 `window.isSecureContext` 为 `true`。网络面板里不能出现发往 `supabase.co` 的请求，也不能出现 `/__account-mock/`。
 
-手机不能用 `http://<局域网 IP>:8765`。那不是安全上下文，也不能算真机验收。也不要用自签证书。手机要走一层受信任的 HTTPS 隧道，查询参数仍是 `?accountTest=1#settings`。例如在电脑上再开一个免费的 Cloudflare Quick Tunnel：
+手机不要用 `http://<局域网 IP>:8765`，那不算真机验收，也不要用自签证书。把上面这个静态目录放到受信任的 HTTPS 主机上再打开，查询参数仍是 `?accountTest=1#settings`。例如在电脑上用免费的 Cloudflare Quick Tunnel 套住静态服务：
 
 ```bash
+python3 -m http.server 8765
 cloudflared tunnel --url http://127.0.0.1:8765
 ```
 
-它会给出一个 `https://<隧道主机>`。手机打开：
+手机打开：
 
 `https://<隧道主机>/?accountTest=1#settings`
 
-隧道和页面是同一个来源，`/__account-mock/` 不会被重定向到 `127.0.0.1`。手机上同样要看到 `window.isSecureContext === true`，并且没有发往 `supabase.co` 的请求。
+手机上同样要看到 `window.isSecureContext === true`，并且没有发往 `supabase.co` 的请求。设备凭证会用 `crypto.subtle`，所以必须是这种安全上下文。
+
+`node tools/account-mock-server.mjs` 仍然可以单独跑，它还是原来的 HTTP 替身。页面在 `?accountTest=1` 下默认不用它。
 
 可以这样验收：
 
@@ -62,7 +71,7 @@ cloudflared tunnel --url http://127.0.0.1:8765
 2. 退出登录。学一个词。关掉页面再打开同一个地址。这个词的进度还在本机。
 3. 再用另一个邮箱 B 登录（验证码仍是 `000000`）。对同一个学习空间点确认绑定。页面应拒绝，并说明原来的进度没有改动。A 还没上传的记录不会进 B 的账号。
 
-只看界面、不登录时，仍可以用 `python3 -m http.server 8765`，打开 `http://127.0.0.1:8765/?demoAccount=1#settings`。那个地址的「确认绑定」是关着的，也不会连模拟服务。
+只看界面、不登录时，打开同一个静态站点的 `?demoAccount=1#settings`。那个地址的「确认绑定」是关着的，也不会写入测试账号。
 
 ## 只看示例界面
 

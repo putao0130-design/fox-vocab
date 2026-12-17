@@ -1,7 +1,15 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="UTF-8">
+<script>
+(function () {
+  var path = location.pathname || '/';
+  var leaf = path.slice(path.lastIndexOf('/') + 1);
+  if (leaf && leaf.indexOf('.') < 0) location.replace(path + '/' + location.search + location.hash);
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4B423E">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Dog Verb">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -43,9 +51,12 @@
 <script src="data/notice.js?v=49"></script>
 <script src="dict-lookup.js?v=1"></script>
 <script src="app.js?v=60"></script>
-<script type="module" src="account-boot.js?v=6"></script>
+<script type="module" src="account-boot.js?v=7"></script>
 <script>
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=68');
+if ('serviceWorker' in navigator) {
+  var scopeUrl = new URL('./', document.baseURI);
+  navigator.serviceWorker.register(new URL('sw.js?v=69', scopeUrl), { scope: scopeUrl.href });
+}
 </script>
 </body>
 </html>

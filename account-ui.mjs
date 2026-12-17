@@ -67,7 +67,8 @@ function panelHtml() {
     '<p class="hint">要先登录，并且这台设备已经是原学习空间里授权的设备。会先做一份不可覆盖的本机备份。预览只展示，不会写入。两边不一样的地方记为冲突，不会用一边覆盖另一边。一个学习空间只能绑定一个账号。同一个账号再次确认不会重复导入；换一个邮箱会被拒绝，原来的进度不会改动。</p>' +
     '<div id="account-bind-target" class="hint"></div>' +
     '<div class="row"><button type="button" class="ghost" id="account-preview">备份并预览</button><button type="button" class="primary" id="account-confirm" disabled>确认绑定</button></div>' +
-    '<div id="account-preview-box"></div></div></div>';
+    '<div id="account-preview-box"></div>' +
+    '<button type="button" class="ghost" id="account-reset" hidden>清空测试数据</button></div></div>';
 }
 
 export function mountAccountPanel(root, hooks) {
@@ -120,7 +121,15 @@ export function mountAccountPanel(root, hooks) {
     if (previewBox) previewBox.innerHTML = previewHtml(SAMPLE_PREVIEW);
     if (confirmBtn) confirmBtn.disabled = true;
   } else if (testMode) {
-    say('本地测试模式。不会连接 Supabase。验证码固定是 000000。');
+    say('本地测试模式。账号只保存在这个浏览器里，不会发请求，也不会连接 Supabase。验证码固定是 000000。');
+    const resetBtn = host.querySelector('#account-reset');
+    if (resetBtn) {
+      resetBtn.hidden = false;
+      resetBtn.onclick = async function () {
+        say('正在清空测试账号');
+        if (hooks.resetTest) await hooks.resetTest();
+      };
+    }
   }
   host.querySelector('#account-send').onclick = async function () {
     if (demo) { say('示例模式不会发送邮件，也不会连接现有的学习空间。'); return; }

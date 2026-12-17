@@ -1,6 +1,5 @@
-// Browser check for the local account-test mode. It starts the mock server and
-// fails if any request goes to supabase.co. Chrome is optional: without it, the
-// node suite still covers the bind rule.
+// Browser check for ?accountTest=1 on a static host, including a subpath.
+// The page must use the in-browser mock: no mock server and no supabase.co.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -13,7 +12,7 @@ function shot(name) { return path.join(SHOT_DIR, name); }
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 8777;
-const STATE = path.join('/tmp', 'dogverb-account-mock-' + PORT + '.json');
+const SLUG = path.basename(ROOT);
 const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome-stable';
 
 function waitFor(stream, text, child) {
@@ -43,26 +42,22 @@ async function main() {
     console.log('account-ui-mode skipped: puppeteer-core is not installed');
     return;
   }
-  try { fs.unlinkSync(STATE); } catch (e) { /* fresh file */ }
-  const child = spawn(process.execPath, [
-    path.join(ROOT, 'tools', 'account-mock-server.mjs'),
-    '--port', String(PORT),
-    '--state', STATE
-  ], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('python3', ['-u', '-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], {
+    cwd: path.join(ROOT, '..'),
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
   let stderr = '';
   child.stderr.on('data', function (chunk) { stderr += chunk; });
   try {
-    await waitFor(child.stdout, 'account mock listening', child);
+    await waitFor(child.stdout, 'Serving HTTP', child);
     const browser = await puppeteer.launch({
       executablePath: CHROME,
       headless: 'new',
       args: ['--no-sandbox', '--disable-gpu']
     });
     const page = await browser.newPage();
-    const hosts = [];
-    page.on('request', function (req) {
-      try { hosts.push(new URL(req.url()).host); } catch (e) { hosts.push(req.url()); }
-    });
+    const urls = [];
+    page.on('request', function (req) { urls.push(req.url()); });
     page.on('pageerror', function (err) { console.log('PAGEERROR', err.message); });
     page.on('console', function (msg) { if (msg.type() === 'error') console.log('CONSOLE', msg.text()); });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
@@ -75,7 +70,7 @@ async function main() {
         noticeSeen: '9.0'
       }));
     });
-    const url = 'http://127.0.0.1:' + PORT + '/?accountTest=1#settings';
+    const url = 'http://127.0.0.1:' + PORT + '/' + SLUG + '/?accountTest=1#settings';
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
     const skip = await page.$('.dv-splash-skip');
     if (skip) await skip.click();
@@ -118,17 +113,13 @@ async function main() {
     await page.waitForFunction(function () {
       return document.querySelector('#account-sync-status').textContent.indexOf('已绑定到') !== -1;
     });
-    const afterFirst = await page.evaluate(function () {
-      return fetch('/__account-mock/debug').then(function (res) { return res.json(); });
-    });
+    const afterFirst = await page.evaluate(function () { return window.__dogverbAccountTestDebug(); });
     const aFirst = afterFirst.accounts.filter(function (row) { return row.email === 'a@example.com'; })[0];
     await page.$eval('#account-confirm', function (el) { el.click(); });
     await page.waitForFunction(function () {
       return document.querySelector('#account-sync-status').textContent.indexOf('没有再次导入') !== -1;
     });
-    const afterSecond = await page.evaluate(function () {
-      return fetch('/__account-mock/debug').then(function (res) { return res.json(); });
-    });
+    const afterSecond = await page.evaluate(function () { return window.__dogverbAccountTestDebug(); });
     const aSecond = afterSecond.accounts.filter(function (row) { return row.email === 'a@example.com'; })[0];
     assert.deepStrictEqual(aSecond.eventIds, aFirst.eventIds, 'a second confirm must not import again');
 
@@ -213,16 +204,29 @@ async function main() {
     });
     await page.evaluate(function () { document.getElementById('account-sync-status').scrollIntoView({ block: 'center' }); });
     await page.screenshot({ path: shot('account-bind-rejected-mobile.png') });
-    const afterB = await page.evaluate(function () {
-      return fetch('/__account-mock/debug').then(function (res) { return res.json(); });
-    });
+    const afterB = await page.evaluate(function () { return window.__dogverbAccountTestDebug(); });
     const aFinal = afterB.accounts.filter(function (row) { return row.email === 'a@example.com'; })[0];
     const bFinal = afterB.accounts.filter(function (row) { return row.email === 'b@example.com'; })[0];
     assert.deepStrictEqual(aFinal.eventIds, aSecond.eventIds, 'A records stay put');
     const bIds = (bFinal && bFinal.eventIds) || [];
     aFinal.eventIds.forEach(function (id) { assert.ok(bIds.indexOf(id) === -1, 'B must not receive A event ' + id); });
-    const leaked = hosts.filter(function (host) { return host.indexOf('supabase.co') !== -1; });
+    await page.waitForFunction(async function () {
+      if (!navigator.serviceWorker) return false;
+      const list = await navigator.serviceWorker.getRegistrations();
+      return list.length > 0;
+    }, { timeout: 10000 });
+    const leaked = urls.filter(function (item) {
+      return item.indexOf('supabase.co') !== -1 || item.indexOf('__account-mock') !== -1;
+    });
     assert.deepStrictEqual(leaked, [], 'test mode requested ' + leaked.join(','));
+    const scopes = await page.evaluate(async function () {
+      if (!navigator.serviceWorker) return [];
+      const list = await navigator.serviceWorker.getRegistrations();
+      return list.map(function (reg) { return reg.scope; });
+    });
+    scopes.forEach(function (scope) {
+      assert.ok(scope.indexOf('/' + SLUG + '/') !== -1, 'service worker scope left the subpath: ' + scope);
+    });
     await browser.close();
     console.log('account-ui-mode tests ok; learned ' + learned);
   } finally {

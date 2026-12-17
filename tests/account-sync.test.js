@@ -70,6 +70,7 @@ async function main() {
   const { previewHtml, SAMPLE_PREVIEW } = await import('../account-ui.mjs');
   const { projectEvents, captureDelta } = await import('../account-migrate.mjs');
   const { randomId } = await import('../account-id.mjs');
+  const { createBrowserAccountMock } = await import('../account-browser-mock.mjs');
 
   const core = fs.readFileSync(path.join(ROOT, 'account-sync.mjs'));
   check(crypto.createHash('sha256').update(core).digest('hex') === '81d54683a0815b98797b6e49d393709a3e2e9365813973026eccd0fa76eabf42', 'account-sync.mjs is unchanged');
@@ -343,9 +344,12 @@ async function main() {
   check(boot.includes('bindAccountSync') && boot.includes('onStartup') && boot.includes('createAccountSync'), 'the page starts sync after login is restored');
   check(loopSrc.includes('visibilitychange') && loopSrc.includes("'online'"), 'foreground and reconnect schedule sync');
   check(boot.includes('demoAccount') && ui.includes('不会发送邮件'), 'demo mode does not send mail');
-  check(boot.includes("get('accountTest')") && boot.includes('/__account-mock'), 'test mode is explicit');
+  check(boot.includes("get('accountTest')") && boot.includes('createBrowserAccountMock'), 'test mode is explicit');
   const testFn = boot.slice(boot.indexOf('function bootTest'), boot.indexOf('function bootLive'));
-  check(testFn.includes('/__account-mock') && !/supabase\.co/i.test(testFn), 'test mode does not mention or call Supabase');
+  const liveFn = boot.slice(boot.indexOf('function bootLive'));
+  check(testFn.includes('accountTest: true') && testFn.includes('account-browser-mock.mjs'), 'test mode loads the in-browser mock');
+  check(!testFn.includes('__account-mock') && !testFn.includes('fetch(') && !/supabase\.co/i.test(testFn), 'test mode does not call a backend or Supabase');
+  check(!liveFn.includes('createBrowserAccountMock') && !liveFn.includes('account-browser-mock'), 'production boot does not start the mock');
   let localThrew = false;
   try { createLocalMockApi({ base: 'https://example.supabase.co', getToken: function () { return ''; } }); }
   catch (e) { localThrew = true; }
@@ -407,11 +411,191 @@ async function main() {
 
   const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  check(index.includes('account-boot.js?v=6') && index.includes('style.css?v=40') && index.includes('sw.js?v=68'), 'page pins were bumped');
-  check(sw.includes("const CACHE = 'dog-verb-shell-v78'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
+  check(index.includes('account-boot.js?v=7') && index.includes('style.css?v=40') && index.includes('sw.js?v=69'), 'page pins were bumped');
+  check(index.includes("new URL('./', document.baseURI)") && index.includes('leaf.indexOf'), 'the page keeps a relative directory for subpath hosting');
+  check(!/src="\//.test(index) && !/href="\//.test(index), 'page assets stay relative');
+  check(sw.includes("const CACHE = 'dog-verb-shell-v79'") && sw.includes('./account-sync.mjs?v=1') && sw.includes('./account-browser-mock.mjs?v=1'), 'shell cache includes the account sync files');
+  check(sw.includes("caches.match('./index.html')") && !sw.includes("caches.match('/index.html')"), 'navigation fallback stays inside the worker directory');
   check(!fs.readFileSync(path.join(ROOT, 'sync-app.js'), 'utf8').includes('account-boot'), 'pairing flow file was not rewritten');
+  check(ui.includes('清空测试数据') && ui.includes('已经绑定到 '), 'test mode can reset, and a second confirm says it did not import again');
+
+  await checkBrowserMock({ createBrowserAccountMock, createAccountController, createAccountStore, randomId });
 
   console.log('account-sync tests ok: ' + passed + ' checks passed');
+}
+
+async function checkBrowserMock(deps) {
+  const createBrowserAccountMock = deps.createBrowserAccountMock;
+  const createAccountController = deps.createAccountController;
+  const createAccountStore = deps.createAccountStore;
+  const randomId = deps.randomId;
+  let refused = false;
+  try { await createBrowserAccountMock(); }
+  catch (e) { refused = true; }
+  check(refused, 'mock refuses to start without accountTest');
+  refused = false;
+  try { await createBrowserAccountMock({ accountTest: false }); }
+  catch (e) { refused = true; }
+  check(refused, 'mock refuses accountTest false');
+  globalThis.location = { search: '' };
+  refused = false;
+  try { await createBrowserAccountMock({ accountTest: true }); }
+  catch (e) { refused = true; }
+  check(refused, 'mock never activates outside accountTest');
+  delete globalThis.location;
+  globalThis.location = { search: '?accountTest=1' };
+
+  let hold = null;
+  const mem = { state: null };
+  const storage = {
+    load: async function () { return mem.state ? JSON.parse(JSON.stringify(mem.state)) : null; },
+    save: async function (state) {
+      if (hold) await hold;
+      mem.state = JSON.parse(JSON.stringify(state));
+    },
+    clear: async function () { mem.state = null; }
+  };
+  let token = '';
+  const mock = await createBrowserAccountMock({
+    accountTest: true,
+    storage: storage,
+    getToken: function () { return token; }
+  });
+  const device = await mock.bootstrap();
+  check(device.deviceToken && mem.state && mem.state.deviceSecrets.length === 1, 'device token is persisted');
+  await mock.requestOtp('a@example.com');
+  const session = await mock.verifyOtp('a@example.com', '000000');
+  check(session.email === 'a@example.com' && session.userId && session.accessToken, 'login a@example.com/000000');
+  token = session.accessToken;
+  const reopened = await createBrowserAccountMock({
+    accountTest: true,
+    storage: storage,
+    getToken: function () { return token; }
+  });
+  const still = await reopened.pull({ after: 0, limit: 10 });
+  check(still.events.length === 0 && still.nextCursor === 0 && still.hasMore === false, 'reload keeps the session');
+
+  let release;
+  hold = new Promise(function (resolve) { release = resolve; });
+  let settled = false;
+  const pendingPush = mock.push([{ id: 'day-a', type: 'study-day', day: '2026-12-17', new: 1, review: 0, correct: 1, wrong: 0 }]);
+  pendingPush.then(function () { settled = true; }, function () { settled = true; });
+  await new Promise(function (resolve) { setTimeout(resolve, 40); });
+  check(settled === false, 'push does not ack before persist');
+  release();
+  hold = null;
+  const acked = await pendingPush;
+  check(acked.ackedIds.length === 1 && acked.ackedIds[0] === 'day-a', 'push returns ackedIds after persist');
+  check(JSON.stringify(mem.state).indexOf('day-a') !== -1, 'acked event is already in the saved state');
+
+  await mock.push([
+    { id: 'day-b', type: 'study-day', day: '2026-12-18', new: 1, review: 0, correct: 1, wrong: 0 },
+    { id: 'day-c', type: 'study-day', day: '2026-12-19', new: 1, review: 0, correct: 1, wrong: 0 }
+  ]);
+  const firstPage = await mock.pull({ after: 0, limit: 1 });
+  check(firstPage.events.length === 1 && firstPage.hasMore === true && firstPage.nextCursor > 0, 'pull pages with a cursor');
+  const secondPage = await mock.pull({ after: firstPage.nextCursor, limit: 1 });
+  check(secondPage.events.length === 1 && secondPage.events[0].id !== firstPage.events[0].id && secondPage.nextCursor > firstPage.nextCursor, 'the next page continues after the cursor');
+  const rest = await mock.pull({ after: secondPage.nextCursor, limit: 10 });
+  check(rest.hasMore === false && rest.events.length === 1, 'the last page reports hasMore false');
+
+  const preview = await mock.preview(legacySnapshot(), device.deviceToken);
+  check(preview.ok === true && preview.wrote === false && preview.targetEmail === 'a@example.com', 'preview names account A and writes nothing');
+  const bound = await mock.confirm(legacySnapshot(), device.deviceToken);
+  check(bound.applied === true && bound.wrote === true, 'the first confirm imports once');
+  const aIds = mock.debug().accounts.filter(function (row) { return row.email === 'a@example.com'; })[0].eventIds.slice();
+  const again = await mock.confirm(legacySnapshot(), device.deviceToken);
+  check(again.noop === true && again.applied === false && again.wrote === false, 'a second confirm does not import again');
+  const aIdsAgain = mock.debug().accounts.filter(function (row) { return row.email === 'a@example.com'; })[0].eventIds;
+  check(aIdsAgain.join(',') === aIds.join(','), 'event ids stay the same after the second confirm');
+
+  const empty = { v: 2, books: {}, customBooks: [], days: {} };
+  const studied = { v: 2, books: {}, customBooks: [], days: { '2026-12-21': { new: 1, review: 0, correct: 1, wrong: 0 } } };
+  const ctrl = createAccountController({
+    deviceId: 'browser-device',
+    createStore: createAccountStore,
+    api: mock,
+    backup: function () { return { ok: true }; },
+    newId: function () { return randomId(); },
+    onSession: function (sess) { token = sess ? sess.accessToken : ''; }
+  });
+  await ctrl.login({ accessToken: session.accessToken, userId: session.userId, email: session.email }, empty);
+  await ctrl.onLocalSave(studied);
+  const aPending = await ctrl.store().pending(10);
+  check(aPending.length === 1, 'A has a pending upload');
+  await mock.requestOtp('b@example.com');
+  const bSession = await mock.verifyOtp('b@example.com', '000000');
+  await ctrl.login({ accessToken: bSession.accessToken, userId: bSession.userId, email: bSession.email }, empty);
+  check((await ctrl.store().pending(10)).length === 0, 'B does not receive A pending uploads');
+  const aStore = await createAccountStore({ userId: session.userId, deviceId: 'browser-device' });
+  const aStill = await aStore.pending(10);
+  check(aStill.map(function (event) { return event.id; }).join(',') === aPending.map(function (event) { return event.id; }).join(','), 'A pending stays on A');
+  await ctrl.preview(legacySnapshot(), device.deviceToken);
+  const rejected = await ctrl.confirm(legacySnapshot(), device.deviceToken);
+  check(rejected.error === 'space-already-bound' && rejected.wrote === false, 'B is rejected');
+  const bIds = (mock.debug().accounts.filter(function (row) { return row.email === 'b@example.com'; })[0] || { eventIds: [] }).eventIds;
+  aIds.forEach(function (id) { check(bIds.indexOf(id) === -1, 'B must not receive A event ' + id); });
+  const aFinal = mock.debug().accounts.filter(function (row) { return row.email === 'a@example.com'; })[0].eventIds;
+  check(aFinal.join(',') === aIds.join(','), 'legacy progress on A stays untouched');
+
+  await mock.reset();
+  check(mock.debug().accounts.length === 0 && mem.state == null, 'reset clears the test data');
+
+  await new Promise(function (resolve, reject) {
+    const req = indexedDB.deleteDatabase('dogverb-account-test-mock');
+    req.onsuccess = function () { resolve(); };
+    req.onerror = function () { reject(req.error); };
+    req.onblocked = function () { resolve(); };
+  });
+  delete globalThis.location;
+  globalThis.location = { search: '?accountTest=1' };
+  let idbToken = '';
+  const idbMock = await createBrowserAccountMock({
+    accountTest: true,
+    getToken: function () { return idbToken; }
+  });
+  await idbMock.requestOtp('a@example.com');
+  const idbSession = await idbMock.verifyOtp('a@example.com', '000000');
+  idbToken = idbSession.accessToken;
+  await idbMock.push([{ id: 'kept', type: 'study-day', day: '2026-12-17', new: 1, review: 0, correct: 1, wrong: 0 }]);
+  const idbAgain = await createBrowserAccountMock({
+    accountTest: true,
+    getToken: function () { return idbToken; }
+  });
+  const kept = await idbAgain.pull({ after: 0, limit: 10 });
+  check(kept.events.length === 1 && kept.events[0].id === 'kept', 'IndexedDB keeps the mock across a reload');
+
+  const realIdb = globalThis.indexedDB;
+  globalThis.indexedDB = undefined;
+  const bag = new Map();
+  globalThis.localStorage = {
+    getItem: function (key) { return bag.has(key) ? bag.get(key) : null; },
+    setItem: function (key, value) { bag.set(key, String(value)); },
+    removeItem: function (key) { bag.delete(key); }
+  };
+  let lsToken = '';
+  const lsMock = await createBrowserAccountMock({
+    accountTest: true,
+    getToken: function () { return lsToken; }
+  });
+  await lsMock.requestOtp('a@example.com');
+  const lsSession = await lsMock.verifyOtp('a@example.com', '000000');
+  lsToken = lsSession.accessToken;
+  check(bag.has('foxVocab.accountTestMock.v1'), 'localStorage is the fallback namespace');
+  globalThis.indexedDB = realIdb;
+  await new Promise(function (resolve, reject) {
+    const req = indexedDB.deleteDatabase('dogverb-account-test-mock');
+    req.onsuccess = function () { resolve(); };
+    req.onerror = function () { reject(req.error); };
+    req.onblocked = function () { resolve(); };
+  });
+  const fromFallback = await createBrowserAccountMock({
+    accountTest: true,
+    getToken: function () { return lsToken; }
+  });
+  const fallbackPull = await fromFallback.pull({ after: 0, limit: 5 });
+  check(fallbackPull.events.length === 0 && fallbackPull.hasMore === false, 'a reopened fallback session is still valid');
+  delete globalThis.location;
 }
 
 main().catch(function (err) {

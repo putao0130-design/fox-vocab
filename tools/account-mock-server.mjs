@@ -1,6 +1,7 @@
-// Local account-sync stand-in. It serves this repo and /__account-mock/*.
-// It never calls Supabase. State is written to a JSON file so a page reload
-// still sees the same accounts. Sample codes only: the fixed code is 000000.
+// Optional HTTP stand-in for account sync. The page in ?accountTest=1 does not
+// call it; that mode keeps the same contract inside the browser. This process
+// still serves the repo and /__account-mock/* for anything that posts here.
+// It never calls Supabase. State is written to a JSON file. The fixed code is 000000.
 //
 //   node tools/account-mock-server.mjs
 //   Computer: http://127.0.0.1:8765/?accountTest=1#settings
