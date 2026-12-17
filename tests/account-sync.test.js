@@ -1,0 +1,356 @@
+// Acceptance tests for optional account sync.
+// Uses the real account-sync.mjs core, a real IndexedDB store (fake-indexeddb),
+// and a session-authenticated server. Sample data only. No network and no production database.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const ROOT = path.join(__dirname, '..');
+let passed = 0;
+function check(cond, msg) {
+  if (!cond) throw new Error(msg || 'check failed');
+  passed += 1;
+}
+
+function card(iso, reps) {
+  const last = Date.parse(iso);
+  return { due: last + 86400000, stability: 2, difficulty: 5, reps: reps, lapses: 0, state: 2, last_review: last, scheduled_days: 1 };
+}
+
+function legacySnapshot() {
+  return {
+    v: 2, bookId: 'sample', settings: { dailyNew: 20, autoPlay: true },
+    books: {
+      sample: {
+        cards: {
+          analyse: card('2026-12-18T00:00:00Z', 4),
+          meadow: card('2026-12-16T00:00:00Z', 1),
+          orchard: card('2026-12-17T00:00:00Z', 2)
+        },
+        extra: [{ word: 'harbour', meaning: '港湾' }, { word: 'granite', meaning: '花岗岩' }],
+        sentences: {}, today: []
+      }
+    },
+    customBooks: [{ id: 'custom-travel', name: '旅游', words: [{ word: 'ticket', meaning: '票' }, { word: 'map', meaning: '地图' }, { word: 'inn', meaning: '客栈' }] }],
+    days: {
+      '2026-12-15': { new: 8, review: 5, correct: 12, wrong: 1 },
+      '2026-12-18': { new: 6, review: 4, correct: 9, wrong: 1 },
+      '2026-12-19': { new: 5, review: 3, correct: 7, wrong: 0 }
+    },
+    studyDays: ['2026-12-15', '2026-12-18', '2026-12-19'],
+    fox: { food: 3, xp: 4, fed: 1, name: '小狗' }
+  };
+}
+
+function dayEvent(id, day, neu) {
+  return { id: id, type: 'study-day', day: day, new: neu, review: 2, correct: neu, wrong: 0, words: ['alpha-' + day, 'beta-' + day, 'gamma-' + day].slice(0, neu) };
+}
+
+async function login(server, email) {
+  const sent = await server.requestOtp(email);
+  check(sent.ok === true, 'otp requested');
+  const code = server.debugCode(email);
+  check(/^\d{6}$/.test(code), 'sample code stays on the test server');
+  const verified = server.verifyOtp(email, code);
+  check(verified.ok === true && verified.accessToken && verified.user.id, 'otp verified');
+  return verified;
+}
+
+async function main() {
+  const fake = await import('fake-indexeddb');
+  globalThis.indexedDB = fake.indexedDB;
+  globalThis.IDBKeyRange = fake.IDBKeyRange;
+  const { createAccountSync } = await import('../account-sync.mjs');
+  const { createAccountStore } = await import('../account-store.mjs');
+  const { createAccountServer } = await import('../account-server.mjs');
+  const { createSessionApi, createSupabaseAccountApi, createSupabaseEmailOtp } = await import('../account-api.mjs');
+  const { createAccountLoop, bindAccountSync } = await import('../account-loop.mjs');
+  const { createAccountController } = await import('../account-controller.mjs');
+  const { previewHtml, SAMPLE_PREVIEW } = await import('../account-ui.mjs');
+  const { projectEvents, captureDelta } = await import('../account-migrate.mjs');
+
+  const core = fs.readFileSync(path.join(ROOT, 'account-sync.mjs'));
+  check(crypto.createHash('sha256').update(core).digest('hex') === '81d54683a0815b98797b6e49d393709a3e2e9365813973026eccd0fa76eabf42', 'account-sync.mjs is unchanged');
+  check(core.includes('if (!running) running = syncOnce()'), 'concurrent sync guard kept');
+  check(core.includes('uploadError = error'), 'upload failure still falls through to download');
+
+  const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/002_dogverb_account_sync.sql'), 'utf8');
+  check(sql.includes('auth.uid()'), 'SQL uses auth.uid()');
+  check(sql.includes('ENABLE ROW LEVEL SECURITY') && sql.includes('FORCE ROW LEVEL SECURITY'), 'RLS forced');
+  check(sql.includes('(SELECT auth.uid()) = user_id'), 'policies compare auth.uid()');
+  check(!/p_user_id/i.test(sql), 'no client account-id parameter');
+  check(sql.includes(" - 'userId'") && sql.includes('NEW.user_id := auth.uid()'), 'payload account ids are not trusted');
+  const previewFn = sql.split('FUNCTION public.dogverb_account_preview')[1].split('FUNCTION public.dogverb_account_confirm')[0];
+  check(previewFn && !/insert into/i.test(previewFn), 'preview function does not insert');
+  check(sql.includes('ON CONFLICT (user_id, event_id) DO NOTHING'), 'duplicate event ids do not insert twice');
+  check(sql.includes('authorized_device'), 'bind requires a device token lookup');
+  check(!/eyJ[A-Za-z0-9_-]{8,}\./.test(sql), 'migration has no jwt');
+
+  // OTP creates once, then logs in. A later clock jump expires the code. No real waiting.
+  let now = Date.UTC(2026, 11, 17, 1, 0, 0);
+  const server = createAccountServer({ now: function () { return now; } });
+  const first = await login(server, 'learner@example.com');
+  check(first.created === true, 'first verification creates the account');
+  const second = await login(server, 'learner@example.com');
+  check(second.created === false && second.user.id === first.user.id, 'same email logs into the same account');
+  await server.requestOtp('learner@example.com');
+  const stale = server.debugCode('learner@example.com');
+  now += 11 * 60 * 1000;
+  check(server.verifyOtp('learner@example.com', stale).error === 'bad-code', 'expired code is rejected without waiting');
+  now = Date.UTC(2026, 11, 17, 1, 0, 0);
+  const other = await login(server, 'other@example.com');
+  check(other.user.id !== first.user.id, 'a different email is a different account');
+
+  const computer = createAccountStore({ userId: first.user.id, deviceId: 'computer' });
+  const phone = createAccountStore({ userId: first.user.id, deviceId: 'phone' });
+  check(await computer.cursor() === 0 && await phone.cursor() === 0, 'cursor starts at 0');
+
+  const days = [
+    dayEvent('day-2026-12-15', '2026-12-15', 3),
+    dayEvent('day-2026-12-16', '2026-12-16', 2),
+    dayEvent('day-2026-12-17', '2026-12-17', 1)
+  ];
+  await computer.commitLocal(days, { v: 2, days: {} });
+  check((await computer.pending(10)).length === 3, 'three study days sit in the upload queue');
+
+  server.maxPage = 1;
+  const computerApi = createSessionApi(server, function () { return first.accessToken; });
+  const phoneApi = createSessionApi(server, function () { return first.accessToken; });
+  const computerSync = createAccountSync({ store: computer, api: computerApi });
+  const phoneSync = createAccountSync({ store: phone, api: phoneApi });
+  const uploaded = await computerSync.sync();
+  check(!uploaded.uploadError && uploaded.received === 3, 'after the receipt the computer also stores the cloud page');
+  check((await computer.pending(1)).length === 0, 'queue clears only after the receipt');
+  check(server.eventsOf(first.accessToken).length === 3, 'three days are durable');
+  check((await computer.learning()).days['2026-12-15'].new === 3, 'applying the uploaded page does not double the day');
+
+  const caught = await phoneSync.sync();
+  check(caught.received === 3, 'phone catches up in one sync');
+  check(server.pullCalls >= 3, 'the sync loop pulls until the cursor is caught up');
+  const phoneDays = (await phone.learning()).days;
+  check(phoneDays['2026-12-15'].new === 3 && phoneDays['2026-12-16'].new === 2 && phoneDays['2026-12-17'].new === 1, 'three simulated days arrived intact');
+  check(await phone.cursor() === 3, 'phone cursor is the last saved page');
+
+  const beforeDup = JSON.stringify((await phone.learning()).days);
+  const dup = await computerApi.push(days);
+  check(dup.ackedIds.length === 3, 'a repeated upload is acknowledged');
+  check(server.eventsOf(first.accessToken).length === 3, 'duplicate upload does not add rows');
+  await phoneSync.sync();
+  check(JSON.stringify((await phone.learning()).days) === beforeDup, 'duplicate upload does not double counts');
+
+  // Interrupted pull: first page commits, the next request throws, the following sync resumes.
+  const freshPhone = createAccountStore({ userId: first.user.id, deviceId: 'phone-2' });
+  const resumeApi = createSessionApi(server, function () { return first.accessToken; });
+  const resumeSync = createAccountSync({ store: freshPhone, api: resumeApi });
+  server.pullCalls = 0;
+  server.failPullOnCall = 2;
+  server.maxPage = 1;
+  let interrupted = false;
+  try { await resumeSync.sync(); } catch (err) { interrupted = /中断|无效|拉取/.test(String(err && err.message)); }
+  check(interrupted, 'a pull that breaks midway rejects this sync');
+  check(await freshPhone.cursor() === 1, 'the cursor stays on the last committed page');
+  check(Object.keys((await freshPhone.learning()).days).length === 1, 'only the saved page was applied');
+  server.failPullOnCall = 0;
+  const resumed = await resumeSync.sync();
+  check(resumed.received === 2, 'the next sync continues after the saved cursor');
+  check(Object.keys((await freshPhone.learning()).days).length === 3, 'resume does not drop the remaining days');
+  check((await freshPhone.learning()).days['2026-12-15'].new === 3, 'the first day was not applied twice');
+
+  // Upload failure must not block download. Backoff is scheduled from that result.
+  const offline = createAccountStore({ userId: first.user.id, deviceId: 'phone-offline' });
+  await offline.commitLocal([dayEvent('local-only', '2026-12-14', 1)], { v: 2 });
+  server.failEveryPush = true;
+  server.maxPage = 100;
+  const timers = [];
+  const loop = createAccountLoop({
+    sync: createAccountSync({ store: offline, api: createSessionApi(server, function () { return first.accessToken; }) }),
+    setTimer: function (fn, ms) { timers.push(ms); return timers.length; },
+    clearTimer: function () {}
+  });
+  const failedUpload = await loop.kick();
+  check(failedUpload.uploadError, 'upload error is reported');
+  check(failedUpload.received === 3, 'download still runs after the upload failure');
+  check((await offline.pending(5)).length === 1, 'the unacknowledged event stays queued');
+  check(timers[0] === 1000, 'failure schedules a backoff retry');
+  server.failEveryPush = false;
+
+  // Two triggers share one in-flight sync.
+  const concurrentStore = createAccountStore({ userId: first.user.id, deviceId: 'computer-2' });
+  await concurrentStore.commitLocal([dayEvent('concurrent-day', '2026-12-13', 1)], { v: 2 });
+  server.delayMs = 30;
+  server.pushCalls = 0;
+  const concurrent = createAccountSync({ store: concurrentStore, api: createSessionApi(server, function () { return first.accessToken; }) });
+  const firstRun = concurrent.sync();
+  const secondRun = concurrent.sync();
+  check(firstRun === secondRun, 'a second sync joins the one already running');
+  await firstRun;
+  check(server.pushCalls === 1, 'overlapping triggers do not push twice');
+  server.delayMs = 0;
+
+  // Foreground and reconnect call the same kick.
+  const doc = new EventTarget();
+  doc.visibilityState = 'hidden';
+  const win = new EventTarget();
+  let kicks = 0;
+  const triggers = bindAccountSync({
+    loop: { kick: function () { kicks += 1; return Promise.resolve({ uploadError: null, remaining: false }); } },
+    documentRef: doc,
+    windowRef: win
+  });
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  win.dispatchEvent(new Event('online'));
+  await triggers.onLogin();
+  check(kicks === 3, 'login, foreground, and reconnect each schedule sync');
+
+  // Cursor mismatch is inside the transaction and does not apply a second time.
+  await assert.rejects(freshPhone.applyPage({ expectedCursor: 0, nextCursor: 1, events: [dayEvent('nope', '2026-12-10', 1)] }), /游标不匹配/);
+  check((await freshPhone.learning()).days['2026-12-10'] == null, 'a stale page does not write');
+  const partial = createAccountStore({ userId: first.user.id, deviceId: 'partial' });
+  await assert.rejects(partial.commitLocal([dayEvent('keep-me', '2026-12-11', 1), { id: '', type: 'study-day', day: '2026-12-11', new: 4 }], { v: 2 }));
+  check((await partial.pending(10)).length === 0, 'a rejected batch does not leave a partial queue');
+
+  // Isolation: the other account cannot read these rows, even if it sends this account's id.
+  const stolen = await server.push(other.accessToken, {
+    userId: first.user.id,
+    events: [{ id: 'stolen', type: 'study-day', day: '2026-12-15', new: 9, userId: first.user.id }]
+  });
+  check(stolen.ackedIds.indexOf('stolen') >= 0, 'the event is stored for the session account');
+  const seenByOwner = server.pull(first.accessToken, { after: 0, limit: 100, userId: other.user.id });
+  check(!seenByOwner.events.some(function (event) { return event.id === 'stolen' || event.userId; }), 'the owner cannot see the other account, and no account id is returned');
+  const seenByOther = server.pull(other.accessToken, { after: 0, limit: 100 });
+  check(seenByOther.events.length === 1 && seenByOther.events[0].id === 'stolen', 'the writer only sees their own row');
+  check(server.pull('', { after: 0, limit: 10 }).error === 'unauthorized', 'a missing session cannot read');
+
+  // Legacy preview writes nothing. Conflicts stay put. Confirm is idempotent.
+  const legacy = legacySnapshot();
+  const legacyBefore = JSON.stringify(legacy);
+  const device = await server.issueDevice({ role: 'original' });
+  await server.push(first.accessToken, { events: [
+    { id: 'card-analyse', type: 'card', bookId: 'sample', word: 'analyse', card: card('2026-12-18T00:00:00Z', 9) },
+    { id: 'extra-harbour', type: 'extra', bookId: 'sample', entry: { word: 'harbour', meaning: '港口' } },
+    { id: 'book-travel', type: 'custom-book', book: { id: 'custom-travel', name: '旅游', words: [
+      { word: 'ticket', meaning: '票' }, { word: 'map', meaning: '地图' }, { word: 'inn', meaning: '客栈' }, { word: 'guide', meaning: '导游' }, { word: 'visa', meaning: '签证' }
+    ] } },
+    { id: 'day-conflict', type: 'study-day', day: '2026-12-15', new: 1, review: 0, correct: 1, wrong: 0 }
+  ] });
+  const writes = server.writeCount;
+  const preview = await server.preview(first.accessToken, { snapshot: legacy, deviceToken: device.token, userId: 'do-not-trust' });
+  check(preview.ok === true && preview.wrote === false, 'preview writes nothing');
+  check(server.writeCount === writes, 'preview does not persist');
+  check(JSON.stringify(legacy) === legacyBefore, 'legacy progress on the device is unchanged');
+  const areas = preview.conflicts.map(function (row) { return row.area; });
+  check(areas.indexOf('复习计划') >= 0 && areas.indexOf('生词') >= 0 && areas.indexOf('自助词书') >= 0 && areas.indexOf('每日记录') >= 0, 'conflicts cover schedule, new words, custom books, and days');
+  check(preview.incoming.words >= 1 && preview.incoming.days === 2, 'only non-conflicting words and days are marked to import');
+  const stranger = await server.preview(other.accessToken, { snapshot: legacy, deviceToken: 'not-a-device' });
+  check(stranger.error === 'bind-not-allowed', 'login alone cannot bind the space');
+  const noLogin = await server.preview('', { snapshot: legacy, deviceToken: device.token });
+  check(noLogin.error === 'bind-not-allowed', 'a device that has not verified the account cannot bind');
+  await server.revokeDevice(device.token);
+  check((await server.preview(first.accessToken, { snapshot: legacy, deviceToken: device.token })).error === 'bind-not-allowed', 'a revoked device cannot bind');
+  const member = await server.issueDevice({ role: 'member' });
+  const memberPreview = await server.preview(first.accessToken, { snapshot: legacy, deviceToken: member.token });
+  check(memberPreview.ok === true, 'a paired member of the space may preview');
+  const bound = await server.confirm(first.accessToken, { snapshot: legacy, deviceToken: member.token, userId: other.user.id });
+  check(bound.applied === true && bound.wrote === true, 'confirm binds once');
+  const again = await server.confirm(first.accessToken, { snapshot: legacy, deviceToken: member.token });
+  check(again.noop === true && again.applied === false && again.wrote === false, 'confirming again does not import twice');
+  const view = projectEvents(server.eventsOf(first.accessToken));
+  check(view.cards['sample\nanalyse'].card.reps === 9, 'the conflicting schedule was not overwritten');
+  check(view.cards['sample\nmeadow'].card.reps === 1, 'a word that existed only on the device was kept');
+  check(view.extras['sample\nharbour'].entry.meaning === '港口', 'the conflicting new-word gloss was not overwritten');
+  check(view.books['custom-travel'].words.length === 5, 'the conflicting wordbook was not overwritten');
+  check(view.days['2026-12-15'].new === 4, 'the conflicting day was not replaced; the earlier study events remain');
+  check(view.days['2026-12-18'].new === 6 && view.days['2026-12-19'].new === 5, 'non-conflicting days were imported once');
+  check(view.days['2026-12-16'].new === 2 && view.days['2026-12-17'].new === 1, 'the computer study days stayed as they were');
+  check(JSON.stringify(legacy) === legacyBefore, 'confirm does not mutate the device snapshot');
+  const otherView = projectEvents(server.eventsOf(other.accessToken));
+  check(!otherView.cards['sample\nmeadow'], 'the other account cannot read the imported records');
+
+  // Logged-out study does not open an account queue. A signed-in save enqueues a stable id.
+  let backups = 0;
+  const memory = new Map();
+  const ctrlServer = createAccountServer({ now: function () { return Date.UTC(2026, 11, 17, 2, 0, 0); } });
+  const ctrlUser = await login(ctrlServer, 'writer@example.com');
+  const ctrlDevice = await ctrlServer.issueDevice({ role: 'recovered' });
+  const ctrl = createAccountController({
+    deviceId: 'writer-device',
+    createStore: createAccountStore,
+    api: createSessionApi(ctrlServer, function () { return ctrl.token(); }),
+    backup: function () { backups += 1; return { ok: true, noop: backups > 1 }; },
+    newId: function () { return crypto.randomUUID(); },
+    loop: { kick: function () { return Promise.resolve(null); } }
+  });
+  const skipped = await ctrl.onLocalSave({ v: 2, books: { sample: { cards: { meadow: card('2026-12-16T00:00:00Z', 1) } } }, days: {} });
+  check(skipped.skipped === true, 'studying while logged out does not enqueue');
+  await ctrl.login({ accessToken: ctrlUser.accessToken, userId: ctrlUser.user.id, email: ctrlUser.user.email }, { v: 2, books: {}, customBooks: [], days: {} });
+  const base = { v: 2, books: {}, customBooks: [], days: {}, studyDays: [] };
+  const next = { v: 2, books: { sample: { cards: { meadow: card('2026-12-16T00:00:00Z', 1) }, extra: [{ word: 'granite', meaning: '花岗岩' }] } }, customBooks: [], days: { '2026-12-17': { new: 1, review: 0, correct: 1, wrong: 0 } }, studyDays: [] };
+  const saved = await ctrl.onLocalSave(next);
+  check(saved.enqueued >= 1, 'a signed-in save enqueues learning events');
+  const pending = await ctrl.store().pending(10);
+  check(pending.every(function (event) { return typeof event.id === 'string' && event.id; }), 'every learning event has a stable id');
+  const repeated = captureDelta(base, next, function () { return 'stable-id'; });
+  check(repeated.length >= 1 && repeated[0].id === 'stable-id', 'the same delta keeps the id the caller assigned');
+  const report = await ctrl.preview(legacySnapshot(), ctrlDevice.token);
+  check(backups === 1 && report.ok === true && report.wrote === false, 'preview backs up first and writes nothing');
+  const denied = await ctrl.preview(legacySnapshot(), '');
+  check(denied.error === 'bind-not-allowed' && backups === 2, 'an unauthorized device still does not get a bind');
+
+  const html = previewHtml(SAMPLE_PREVIEW);
+  check(html.includes('生词') && html.includes('复习计划') && html.includes('自助词书') && html.includes('每日记录'), 'preview copy lists the five groups');
+  check(html.includes('不会用一边覆盖另一边') && html.includes('预览没有写入'), 'preview copy refuses overwrite');
+  const ui = fs.readFileSync(path.join(ROOT, 'account-ui.mjs'), 'utf8');
+  check(ui.includes('发送验证码') && ui.includes('验证并登录') && ui.includes('不登录也可以照常背单词'), 'settings copy is Simplified Chinese');
+  const boot = fs.readFileSync(path.join(ROOT, 'account-boot.js'), 'utf8');
+  const loopSrc = fs.readFileSync(path.join(ROOT, 'account-loop.mjs'), 'utf8');
+  check(boot.includes('bindAccountSync') && boot.includes('onStartup') && boot.includes('createAccountSync'), 'the page starts sync after login is restored');
+  check(loopSrc.includes('visibilitychange') && loopSrc.includes("'online'"), 'foreground and reconnect schedule sync');
+  check(boot.includes('demoAccount') && ui.includes('不会发送邮件'), 'demo mode does not send mail');
+
+  let captured = null;
+  const remote = createSupabaseAccountApi({
+    url: 'https://example.test',
+    anonKey: 'public-anon',
+    getToken: function () { return 'session-token'; },
+    fetchImpl: async function (url, init) {
+      captured = { url: url, body: JSON.parse(init.body), auth: init.headers.authorization };
+      return { ok: true, status: 200, json: async function () { return { ackedIds: ['e1'], events: [], nextCursor: 0, hasMore: false }; } };
+    }
+  });
+  await remote.push([{ id: 'e1', type: 'study-day', day: '2026-12-15', new: 1, userId: 'victim', accountId: 'victim' }]);
+  check(captured.auth === 'Bearer session-token', 'the call carries the session');
+  check(!Object.prototype.hasOwnProperty.call(captured.body, 'p_user_id'), 'the RPC has no account id argument');
+  check(captured.body.p_events[0].userId == null && captured.body.p_events[0].accountId == null, 'event account fields are stripped');
+
+  const otp = createSupabaseEmailOtp({
+    url: 'https://example.test',
+    anonKey: 'public-anon',
+    fetchImpl: async function (url, init) {
+      const body = JSON.parse(init.body);
+      if (url.endsWith('/auth/v1/otp')) {
+        check(body.create_user === true, 'first verification is allowed to create the user');
+        return { ok: true, status: 200, json: async function () { return {}; } };
+      }
+      check(body.type === 'email' || body.type === 'signup', 'verify uses the email OTP type');
+      return { ok: true, status: 200, json: async function () { return { access_token: 'session-token', refresh_token: 'refresh-token', user: { id: '11111111-1111-1111-1111-111111111111', email: body.email } }; } };
+    }
+  });
+  await otp.request('learner@example.com');
+  const session = await otp.verify('learner@example.com', '123456');
+  check(session.userId && session.accessToken === 'session-token', 'verify returns the server session');
+
+  const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  check(index.includes('account-boot.js?v=1') && index.includes('style.css?v=40') && index.includes('sw.js?v=64'), 'page pins were bumped');
+  check(sw.includes("const CACHE = 'dog-verb-shell-v74'") && sw.includes('./account-sync.mjs?v=1'), 'shell cache includes the account sync files');
+  check(!fs.readFileSync(path.join(ROOT, 'sync-app.js'), 'utf8').includes('account-boot'), 'pairing flow file was not rewritten');
+
+  console.log('account-sync tests ok: ' + passed + ' checks passed');
+}
+
+main().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});
