@@ -180,7 +180,7 @@ function passFollow(w) {
   store['foxVocab.v2'] = JSON.stringify({ v: 2, bookId: 'ielts-toefl-core', settings: { dailyNew: 20, autoPlay: true }, books: {}, days: {}, studyDays: [], fox: { food: 1, xp: 0, hunger: 80, lastCheck: C_today(), fed: 0, name: '豆豆' } });
   w = await boot(); assert.strictEqual(w.__state().fox.name, '豆豆', 'custom name kept');
 
-  // 自助词书：创建、加词、进度与内置词书分开
+  // 自建词书：创建、加词、进度与内置词书分开
   store = {}; loads = []; w = await boot();
   w.__go('books');
   assert.ok(txt(w).includes('雅思托福核心词') && txt(w).includes('2209 词'), 'core book on the picker');

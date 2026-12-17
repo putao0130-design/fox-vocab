@@ -452,3 +452,12 @@ mark.ex-target { background: transparent; color: var(--color-primary); font-weig
 
 /* 例句目标词高亮更明显（第二版的棕色太淡，看不出来） */
 mark.ex-target { background: #FCE8B2; color: inherit; padding: 0 2px; border-radius: 3px; }
+
+/* 可选的邮箱账号同步。不改配对码那一块的排版。 */
+.acct-block{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.acct-line{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.acct-line b{font-weight:700}
+.acct-line span{color:var(--mute);line-height:1.45}
+.acct-conflict{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.acct-conflict b{display:block;margin-bottom:4px}
+.acct-preview{margin-top:12px}

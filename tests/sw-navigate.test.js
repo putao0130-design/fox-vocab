@@ -149,6 +149,21 @@ async function testNavigateLateNetworkStillUpdatesCache() {
   assert.strictEqual(sw.pages['./index.html'], 'NEW_INDEX', 'a later successful network response must still update the cached ./index.html');
 }
 
+async function testAccountTestQueryStillServesIndexFromWorkerDirectory() {
+  const sw = loadSw({ cachedIndex: 'OLD_INDEX' });
+  sw.setFetch(async function () { return makeResponse('NEW_INDEX', 200); });
+  const res = await sw.dispatchFetch({
+    method: 'GET',
+    mode: 'navigate',
+    url: 'https://example.test/fox-vocab/?accountTest=1'
+  });
+  assert.strictEqual(await res.text(), 'NEW_INDEX');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(sw.pages['./index.html'], 'NEW_INDEX');
+  assert.strictEqual(sw.pages['https://example.test/fox-vocab/?accountTest=1'], undefined);
+}
+
 async function testNavigateFetchUsesNoCache() {
   const sw = loadSw({ cachedIndex: 'OLD_INDEX' });
   sw.setFetch(async function () { return makeResponse('NEW_INDEX', 200); });
@@ -162,6 +177,7 @@ async function testNavigateFetchUsesNoCache() {
   await testNavigateFailureFallsBackToCachedIndex();
   await testNavigateTimeoutReturnsOldCacheFirst();
   await testNavigateLateNetworkStillUpdatesCache();
+  await testAccountTestQueryStillServesIndexFromWorkerDirectory();
   await testNavigateFetchUsesNoCache();
   console.log('ok ' + module.filename);
 })().catch(function (err) {

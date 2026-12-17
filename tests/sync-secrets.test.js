@@ -4,7 +4,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const SKIP_DIR = new Set(['.git', 'node_modules', 'desktop']);
-const TEXT_EXT = new Set(['.js', '.ts', '.sql', '.md', '.toml', '.json', '.html', '.css', '.webmanifest', '.sh', '.py', '.txt', '.yml', '.yaml', '.gitignore']);
+const TEXT_EXT = new Set(['.js', '.mjs', '.ts', '.sql', '.md', '.toml', '.json', '.html', '.css', '.webmanifest', '.sh', '.py', '.txt', '.yml', '.yaml', '.gitignore']);
 const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
 const SERVICE_ASSIGN = /service[_-]?role[^\n]{0,40}['"]eyJ/i;
 const DB_URL = /postgres(?:ql)?:\/\/[^/\s:]+:[^@\s]+@/i;

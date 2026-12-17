@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Dog Verb is a static site. This file only pins the IndexedDB test double.",
+  "devDependencies": {
+    "fake-indexeddb": "6.2.5",
+    "puppeteer-core": "^24.15.0"
+  }
+}
