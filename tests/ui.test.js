@@ -102,12 +102,28 @@ function passFollow(w) {
   // ---- 全新用户 ----
   store = {}; loads = []; w = await boot(); assert.ok(txt(w).includes('今日新学'), 'home renders');
   w.__go('learn'); audios = [];
-  for (let i = 0; i < 20; i++) { passFollow(w); q(w, '#show').click(); if (i === 0) q(w, '#known').click(); else q(w, `[data-g="${i % 2 ? 3 : 1}"]`).click(); passDict(w); }
-  assert.ok(txt(w).includes('已完成'), 'daily target done');
+  // 首次打分仍按原顺序：第 1 个太熟了，之后记得/忘了交替。忘了和记得会在本轮里再出现，答完才算今天完成。
+  let introduced = 0, guard = 0;
+  while (!txt(w).includes('已完成') && guard < 500) {
+    guard++;
+    if (q(w, '[data-follow]')) {
+      passFollow(w);
+      q(w, '#show').click();
+      if (introduced === 0) q(w, '#known').click();
+      else q(w, `[data-g="${introduced % 2 ? 3 : 1}"]`).click();
+      introduced++;
+      passDict(w);
+    } else if (q(w, '[data-confirm]')) q(w, '#ok').click();
+    else if (q(w, '#show')) { q(w, '#show').click(); q(w, '[data-g="3"]').click(); }
+    else break;
+  }
+  assert.ok(txt(w).includes('已完成'), 'daily target done, introduced ' + introduced + ' steps ' + guard);
+  assert.strictEqual(introduced, 20);
   assert.strictEqual(Object.keys(w.__state().books['ielts-toefl-core'].cards).length, 20); assert.strictEqual(w.__state().fox.food, 0, '认识新词不产粮');
   await new Promise(r => setTimeout(r, 300));
-  assert.ok(audios.length >= 1 && audios.every(u => /^https:\/\/dict\.youdao\.com\/dictvoice\?audio=[a-z-]+&type=1$/.test(u)), 'UK audio ' + audios[0]);
-  w.__speak('analyse'); assert.strictEqual(w.__lastSpoken.url, 'https://dict.youdao.com/dictvoice?audio=analyse&type=1');
+  w.__speak('analyse');
+  assert.strictEqual(w.__lastSpoken.url, 'https://dict.youdao.com/dictvoice?audio=analyse&type=1');
+  assert.ok(audios.length >= 1 && audios.every(u => /^https:\/\/dict\.youdao\.com\/dictvoice\?audio=[a-z-]+&type=1$/.test(u)), 'UK audio ' + audios.join(','));
   // 4 档评分按钮
   w.__go('learn'); assert.ok(true);
   w.__go('preview'); assert.ok(txt(w).includes('明日新词预习（20）'));
