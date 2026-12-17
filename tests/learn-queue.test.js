@@ -53,17 +53,11 @@ function indexOf(round, word) {
   assert.notStrictEqual(out.round.queue[1].word, 'a');
   const short = Q.create(['a', 'b'], 0);
   const placed = grade(short, Q.AGAIN, () => 0);
-  assert.deepStrictEqual(names(placed.round), ['b', 'a']);
-  let round = Q.create(['solo'], 0);
-  let steps = 0;
-  while (round.queue.length && steps < 10) {
-    const front = round.queue[0];
-    const action = front.kind === 'confirm' ? { correct: false, now: steps } : { rating: Q.AGAIN, now: steps };
-    round = Q.grade(round, action, () => 0).round;
-    steps++;
-  }
-  assert.strictEqual(round.queue.length, 0, 'single word does not loop');
-  assert.ok(steps < 10);
+  assert.deepStrictEqual(names(placed.round), ['b', 'a'], 'one other card: largest gap is the end');
+  const alone = grade(Q.create(['solo'], 0), Q.AGAIN, () => 0);
+  assert.strictEqual(alone.event.type, 'schedule');
+  assert.deepStrictEqual(names(alone.round), ['solo'], 'no other card: still show it, gap 0');
+  assert.strictEqual(alone.round.queue[0].kind, 'repeat');
 }
 
 // 难：按平均用时估计 5–8 分钟后的位置。没有用时样本时按 20 秒一张。
@@ -121,34 +115,80 @@ function indexOf(round, word) {
   assert.strictEqual(parked.queue[parked.queue.length - 1].word, 'a');
   assert.strictEqual(parked.queue[parked.queue.length - 1].streak, 3);
   assert.notStrictEqual(indexOf(parked, 'a'), 2);
-  // 队尾这张再忘了：移出，不再插回。
+  // 队尾这张再忘了：仍留在队尾，不提前移出。
+  const before = parked.queue.length;
   while (parked.queue[0].word !== 'a') parked = grade(parked, Q.EASY).round;
-  const done = grade(parked, Q.AGAIN, () => 0);
-  assert.strictEqual(done.event.type, 'graduate');
-  assert.strictEqual(done.event.reason, 'parked');
-  assert.ok(!names(done.round).includes('a'));
+  const again = grade(parked, Q.AGAIN, () => 0);
+  assert.strictEqual(again.event.type, 'schedule');
+  assert.ok(names(again.round).includes('a'));
+  assert.strictEqual(again.round.queue[again.round.queue.length - 1].word, 'a');
+  assert.ok(before >= 1);
 }
 
-// 只按忘了、只按难、记得却确认失败，本轮都会结束。
-function drain(list, rating) {
-  let round = Q.create(list, 0);
-  let steps = 0;
-  const limit = list.length * 40 + 5;
-  while (round.queue.length) {
-    const front = round.queue[0];
-    const action = front.kind === 'confirm' ? { correct: false, now: steps } : { rating: rating, now: steps * 1000 };
-    const out = Q.grade(round, action, () => 0.3);
-    assert.notStrictEqual(out.round, round, 'grade returns a new round');
-    round = out.round;
-    steps++;
-    assert.ok(steps <= limit, list.join(',') + ' rating ' + rating + ' still ' + names(round).join(','));
-  }
-  return steps;
+// B1：最后一张打「记得」时，前面没有 2 张可隔，跳过确认，直接算通过。
+{
+  let round = Q.create(['a', 'b', 'c'], 0);
+  round = grade(round, Q.EASY).round;
+  round = grade(round, Q.EASY).round;
+  assert.deepStrictEqual(names(round), ['c']);
+  const out = Q.grade(round, { rating: Q.GOOD, now: 0 }, () => { throw new Error('跳过确认不应使用随机数'); });
+  assert.strictEqual(out.event.type, 'graduate');
+  assert.strictEqual(out.event.reason, 'confirm');
+  assert.strictEqual(out.event.rating, Q.GOOD);
+  assert.deepStrictEqual(names(out.round), []);
+  let one = Q.create(['a', 'b'], 0);
+  one = grade(one, Q.EASY).round;
+  const skipped = grade(one, Q.GOOD);
+  assert.strictEqual(skipped.event.type, 'graduate');
+  assert.deepStrictEqual(names(skipped.round), []);
 }
-assert.ok(drain(words(6), Q.AGAIN) > 0);
-assert.ok(drain(words(10), Q.HARD) > 0);
-assert.ok(drain(words(8), Q.GOOD) > 0);
-assert.ok(drain(['solo'], Q.AGAIN) > 0);
-assert.ok(drain(['solo'], Q.HARD) > 0);
+
+// 这些情况以前会把词提前移出本轮，现在都留在队尾。
+{
+  const lastHard = grade(Q.create(['only'], 0), Q.HARD, () => 0);
+  assert.strictEqual(lastHard.event.type, 'schedule');
+  assert.deepStrictEqual(names(lastHard.round), ['only']);
+  assert.strictEqual(lastHard.round.queue[0].kind, 'repeat');
+
+  let confirm = Q.create(['a', 'b', 'c', 'd'], 0);
+  confirm = grade(confirm, Q.GOOD).round;
+  while (confirm.queue[0].kind !== 'confirm') confirm = grade(confirm, Q.EASY).round;
+  assert.strictEqual(confirm.queue.length, 1, names(confirm).join(','));
+  const wrongLast = Q.grade(confirm, { correct: false, now: 1 }, () => 0);
+  assert.strictEqual(wrongLast.event.type, 'schedule');
+  assert.deepStrictEqual(names(wrongLast.round), ['a']);
+  assert.strictEqual(wrongLast.round.queue[0].kind, 'repeat');
+
+  let round = Q.create(['a', 'b', 'c'], 0);
+  let hardHits = 0;
+  for (let steps = 0; hardHits < 10 && steps < 40; steps++) {
+    assert.ok(names(round).includes('a'), '难 超过 8 次仍在本轮 ' + names(round).join(','));
+    if (round.queue[0].word === 'a') hardHits++;
+    round = grade(round, Q.HARD, () => 0).round;
+  }
+  assert.ok(hardHits >= 10);
+  assert.ok(names(round).includes('a'));
+}
+
+// 用户最终答对时本轮结束。调度函数本身不循环。
+{
+  function untilClear(list, rating) {
+    let round = Q.create(list, 0);
+    let steps = 0;
+    while (round.queue.length) {
+      const front = round.queue[0];
+      const action = front.kind === 'confirm' ? { correct: true, now: steps } : { rating: rating, now: steps };
+      const out = Q.grade(round, action, () => 0);
+      assert.notStrictEqual(out.round, round);
+      round = out.round;
+      steps++;
+      assert.ok(steps <= list.length * 3, names(round).join(','));
+    }
+    return steps;
+  }
+  assert.strictEqual(untilClear(words(6), Q.EASY), 6);
+  assert.ok(untilClear(words(6), Q.GOOD) <= 12);
+  assert.ok(untilClear(['solo'], Q.GOOD) === 1);
+}
 
 console.log('learn-queue tests ok');

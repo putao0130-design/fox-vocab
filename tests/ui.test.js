@@ -199,7 +199,7 @@ function passFollow(w) {
   q(w, '#aw').value = 'ticket'; q(w, '#am').value = '票'; q(w, '#aadd').click();
   assert.strictEqual(w.__state().customBooks[0].words.length, 4);
   const cid = w.__state().customBooks[0].id;
-  w.__go('learn'); passFollow(w); q(w, '#show').click(); q(w, '[data-g="3"]').click();
+  w.__go('learn'); passFollow(w); q(w, '#show').click(); q(w, '[data-g="4"]').click();
   assert.ok(w.__state().books[cid].cards.apple || w.__state().books[cid].cards.banana || Object.keys(w.__state().books[cid].cards).length === 1);
   const learnedCustom = Object.keys(w.__state().books[cid].cards).length;
   assert.strictEqual(learnedCustom, 1);
@@ -217,7 +217,7 @@ function passFollow(w) {
   assert.strictEqual(w.__state().customBooks[0].words.length, 4);
   // 例句填空：中文译文先遮住目标词；长按/右键把句中生词加入今日学习
   store = {}; loads = []; w = await boot();
-  w.__go('learn'); passFollow(w); q(w, '#show').click(); q(w, '[data-g="3"]').click(); passDict(w, 'analyse');
+  w.__go('learn'); passFollow(w); q(w, '#show').click(); q(w, '[data-g="4"]').click(); passDict(w, 'analyse');
   w.__go('practice'); q(w, '[data-m="clozeChoice"]').click();
   const sent = q(w, '.prompt .sent');
   assert.ok(sent.textContent.includes('_____') && !sent.textContent.includes('analysed'), 'cloze hides the answer');
@@ -863,7 +863,7 @@ function passFollow(w) {
   assert.ok(!q(w, '.ielts-badge'));
   assert.ok(!txt(w).includes('雅思常考') && !txt(w).includes('剑桥真题') && !txt(w).includes('官方真题'));
   q(w, '#show').click();
-  q(w, '[data-g="3"]').click();
+  q(w, '[data-g="4"]').click();
   passDict(w, 'analyse');
   assert.strictEqual(q(w, '.word').textContent, 'approach');
   passFollow(w);
@@ -933,7 +933,7 @@ function passFollow(w) {
   assert.strictEqual((w.__state().days[dayOf()] || {}).new || 0, 0, '跟写 does not count a new word');
   q(w, '#show').click();
   q(w, '[data-g="3"]').click();
-  assert.strictEqual(w.__state().days[dayOf()].new, 1, 'study card still counts as 今日新学');
+  assert.strictEqual((w.__state().days[dayOf()] || {}).new || 0, 0, '记得要等队尾确认，先不计入今日新学');
   assert.strictEqual(q(w, '[data-dict]').dataset.dict, 'gloss');
   assert.ok(q(w, '.qtype').textContent.includes('看意单词默写'));
   assert.ok(q(w, '.meaning-big').textContent.includes('分析'));
@@ -944,7 +944,7 @@ function passFollow(w) {
   q(w, '#sub').click();
   assert.ok(q(w, '.verdict').textContent.includes('正确'));
   assert.ok(!q(w, '.answer'), 'a correct spelling is not marked wrong');
-  assert.strictEqual(w.__state().days[dayOf()].new, 1, 'dictation does not count another new word');
+  assert.strictEqual((w.__state().days[dayOf()] || {}).new || 0, 0, 'dictation does not count a new word');
   q(w, '#nx').click();
   assert.strictEqual(q(w, '.word').textContent, 'approach', 'next item is 跟写 again');
   assert.ok(q(w, '.qtype').textContent.includes('跟写'));
@@ -968,7 +968,7 @@ function passFollow(w) {
   assert.ok(q(w, '.verdict').textContent.includes('再接再厉'));
   assert.ok(q(w, '.answer').textContent.includes('approach'));
   assert.ok(q(w, '.dmean').textContent.includes('接近'));
-  assert.strictEqual(w.__state().days[dayOf()].new, 2);
+  assert.strictEqual((w.__state().days[dayOf()] || {}).new || 0, 0, '忘了还在本轮里，不计入今日新学');
   q(w, '#nx').click();
   assert.strictEqual(q(w, '.word').textContent, 'area');
 
@@ -1028,7 +1028,7 @@ function passFollow(w) {
   assert.ok(q(w, '.qtype').textContent.includes('学新词'));
   q(w, '#show').click();
   assert.ok(txt(w).includes('家庭'));
-  q(w, '[data-g="3"]').click();
+  q(w, '[data-g="4"]').click();
   assert.strictEqual(w.__state().days[w.VocabCore.dayKey(w.Date.now())].new, 1);
   assert.strictEqual(q(w, '[data-dict]').dataset.dict, 'gloss');
   assert.ok(!q(w, '#qc').textContent.toLowerCase().includes('household'));
@@ -1106,7 +1106,7 @@ function passFollow(w) {
   assert.ok(!q(w, '.dmean'));
   assert.strictEqual(q(w, '.ielts-badge').textContent, '雅思常考');
   for (const bad of ['考义', '考点', '考过', '剑桥真题', '官方真题']) assert.ok(!txt(w).includes(bad), bad);
-  q(w, '[data-g="1"]').click();
+  q(w, '[data-g="4"]').click();
   assert.ok(q(w, '.meaning-big').textContent.includes('发行') && q(w, '.meaning-big').textContent.includes('问题'));
   assert.ok(!q(w, '.senses') && !txt(w).includes('高频义项'), '看意默写题干不拆义项');
   q(w, '#inp').value = 'nope';

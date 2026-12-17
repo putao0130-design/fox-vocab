@@ -5,17 +5,16 @@
 // 难：用本轮已出示卡片的平均用时，估计 5–8 分钟后的下标。
 //     平均用时 = (now - startedAt) / shown。还没有用时（elapsed 为 0）时按每张 20 秒。
 //     剩余队列的估计时长不足 5 分钟，就在剩余队列里（含队尾）随机放，不排到本轮之后。
-// 记得：在队尾排一次确认。确认答对移出本轮；答错按忘了再插入。
-// 简单、太熟了：移出本轮。
+// 记得：队尾确认。前面不够 2 张就跳过确认，直接算确认通过。
+// 确认答对移出本轮；答错按忘了再插入。简单、太熟了：移出本轮。
 //
-// 同一词两次出现至少隔 2 张其它卡（下标 >= 2）。剩下的卡不够时放到队尾，不再重试。
-// 一张其它卡都没有时不再插回，直接移出，避免自己紧挨自己死循环。
-// 连续忘了满 3 次：下一张放到队尾（parked）。这张队尾卡再被判忘了，就移出本轮，避免把会话拖住。
-// 同一词最多再排 8 次，超出则移出。因此整轮只按忘了或只按难也会结束。
+// 同一词两次出现至少隔 2 张其它卡。剩下的卡不够时放到队尾（能隔多远隔多远），
+// 间隔是 1 或 0 也要再出现，不能把词提前移出本轮。
+// 连续忘了满 3 次：下一张放到队尾。再忘了仍留在队尾。
+// 词只在确认通过、确认被跳过、或打「简单 / 太熟了」时离开。调度本身不循环。
 const LearnQueue = (function () {
   const AGAIN = 1, HARD = 2, GOOD = 3, EASY = 4;
   const MIN_GAP = 2;
-  const MAX_EXTRAS = 8;
   const DEFAULT_CARD_MS = 20000;
   const HARD_MIN_MS = 5 * 60 * 1000;
   const HARD_MAX_MS = 8 * 60 * 1000;
@@ -92,23 +91,21 @@ const LearnQueue = (function () {
     }
     if (known || rating === EASY) return graduate(next, cur.word, EASY, known, known ? 'known' : 'easy');
     const forgot = rating === AGAIN;
-    if (forgot && cur.parked) return graduate(next, cur.word, AGAIN, false, 'parked');
     const streak = forgot ? (cur.streak || 0) + 1 : 0;
     const extras = (cur.extras || 0) + 1;
-    if (extras > MAX_EXTRAS) return graduate(next, cur.word, forgot ? AGAIN : (rating || HARD), false, 'cap');
     next.queue = pullWord(next.queue, cur.word);
     if (rating === GOOD) {
-      const index = next.queue.length === 0 ? 0 : clampGap(next.queue, next.queue.length);
+      // 确认前面不够 2 张：跳过确认，当作已经答对。
+      if (next.queue.length < MIN_GAP) return graduate(next, cur.word, GOOD, known, 'confirm');
+      const index = clampGap(next.queue, next.queue.length);
       return schedule(next, { word: cur.word, kind: 'confirm', streak: 0, extras: extras, parked: false }, index);
     }
-    // 没有其它词可隔开：再插入就会紧挨自己。
-    if (!next.queue.length) return graduate(next, cur.word, forgot ? AGAIN : rating, false, 'stall');
     let index = forgot && streak >= 3 ? next.queue.length : (forgot ? intRange(rng, 2, 5) : hardIndex(next, now, rng));
     index = clampGap(next.queue, index);
     const parked = !!(forgot && streak >= 3);
     return schedule(next, { word: cur.word, kind: 'repeat', streak: streak, extras: extras, parked: parked }, index);
   }
-  return { create: create, grade: grade, AGAIN: AGAIN, HARD: HARD, GOOD: GOOD, EASY: EASY, MIN_GAP: MIN_GAP, MAX_EXTRAS: MAX_EXTRAS, DEFAULT_CARD_MS: DEFAULT_CARD_MS, HARD_MIN_MS: HARD_MIN_MS, HARD_MAX_MS: HARD_MAX_MS };
+  return { create: create, grade: grade, AGAIN: AGAIN, HARD: HARD, GOOD: GOOD, EASY: EASY, MIN_GAP: MIN_GAP, DEFAULT_CARD_MS: DEFAULT_CARD_MS, HARD_MIN_MS: HARD_MIN_MS, HARD_MAX_MS: HARD_MAX_MS };
 })();
 if (typeof window !== 'undefined') window.LearnQueue = LearnQueue;
 if (typeof module !== 'undefined' && module.exports) module.exports = LearnQueue;
@@ -2543,7 +2540,7 @@ const SHARE_CARDS = [
     const rng = window.__learnRng;
     return typeof rng === 'function' ? rng : Math.random;
   }
-  // 首次打分仍写入 FSRS（今日新学、进入普通复习）。队列只决定本轮里的再出现，不改算法参数。
+  // 通过才写入 FSRS、计入今日新学：确认答对、确认被跳过，或简单 / 太熟了。忘了和难还在本轮里。
   function commitFreshWord(w, rating, known) {
     if (cards()[w.word]) return false;
     cards()[w.word] = known ? C.markKnown(null, now()) : C.learnCard(rating, now());
@@ -2558,11 +2555,14 @@ const SHARE_CARDS = [
   function answerLearn(w, action) {
     const front = SESS && SESS.lq && SESS.lq.queue[0];
     const intro = !!(front && front.kind === 'intro' && front.word === w.word);
-    if (intro || !front) commitFreshWord(w, action.rating || 0, !!action.known);
-    if (SESS && SESS.lq) {
-      const out = LearnQueue.grade(SESS.lq, { rating: action.rating, known: !!action.known, correct: action.correct, now: now() }, learnRng());
-      SESS.lq = out.round;
-      if (out.event && out.event.type === 'graduate') commitFreshWord(w, out.event.rating || action.rating || C.Rating.Good, !!out.event.known);
+    if (!(SESS && SESS.lq)) {
+      commitFreshWord(w, action.rating || 0, !!action.known);
+      return intro;
+    }
+    const out = LearnQueue.grade(SESS.lq, { rating: action.rating, known: !!action.known, correct: action.correct, now: now() }, learnRng());
+    SESS.lq = out.round;
+    if (out.event && out.event.type === 'graduate') {
+      commitFreshWord(w, out.event.rating || action.rating || C.Rating.Good, !!(action.known || out.event.known));
     }
     return intro;
   }
@@ -2583,7 +2583,10 @@ const SHARE_CARDS = [
       <button class="ghost block" id="known">😎 太熟了，直接标为掌握</button>`;
       const add = (rating, known) => {
         const intro = answerLearn(w, known ? { known: true, rating: rating } : { rating: rating });
-        if (intro) learnDict = { entry: w, kind: C.learnDictationKind(dayStat().new) };
+        if (intro && SESS) {
+          SESS.seenIntro = (SESS.seenIntro || 0) + 1;
+          learnDict = { entry: w, kind: C.learnDictationKind(SESS.seenIntro) };
+        }
         views.learn();
       };
       $app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => add(+b.dataset.g, false));
